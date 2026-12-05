@@ -56,7 +56,7 @@ export interface PublicPaginatedReferralsResult {
   };
 }
 
-export function toPublicReferralDto(referral: Referral): PublicReferralDto {
+function toPublicReferralDto(referral: Referral): PublicReferralDto {
   return {
     id: referral.id,
     referenceNumber: referral.referenceNumber,

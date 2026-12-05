@@ -1,0 +1,17 @@
+.git
+.aws
+.vscode
+.env
+.env.*
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/coverage
+database-dump
+**/*.dump
+dump.rdb
+minio-data
+pgdata
+storage
+uploads

@@ -130,7 +130,10 @@ export async function getUrgentReferralsByMonthReport(
       TO_CHAR(received_at AT TIME ZONE :timezone, 'YYYY-MM') AS month,
       COUNT(*)::text AS total_urgent,
       COUNT(*) FILTER (WHERE seen_at IS NOT NULL AND seen_by_deadline = true)::text AS seen_by_deadline,
-      COUNT(*) FILTER (WHERE seen_at IS NOT NULL AND seen_by_deadline = false)::text AS not_seen_by_deadline,
+      COUNT(*) FILTER (
+        WHERE (seen_at IS NOT NULL AND seen_by_deadline = false)
+           OR (seen_at IS NULL AND urgent_deadline_at < CURRENT_TIMESTAMP)
+      )::text AS not_seen_by_deadline,
       COUNT(*) FILTER (WHERE seen_at IS NULL)::text AS awaiting_seen,
       COUNT(*) FILTER (WHERE booked_at IS NOT NULL AND booked_late = false)::text AS booked_by_deadline,
       COUNT(*) FILTER (WHERE booked_late = true)::text AS booked_late
@@ -188,7 +191,7 @@ export async function getUrgentReferralsByMonthReport(
     summary,
     months,
     metricLimitation:
-      'The workflow configures urgentDeadlineHours as the urgent booking deadline (stored in urgentDeadlineAt) and does not define a separate clinical seen-by deadline. seenByDeadlineCount and notSeenByDeadlineCount measure whether seenAt fell on or before urgentDeadlineAt (with awaitingSeenCount tracked separately), while bookedByDeadlineCount and bookedLateCount report booking deadline compliance.',
+      'Attendance is measured against urgentDeadlineAt. The missed-deadline count includes referrals seen late and referrals still awaiting attendance after the deadline. Awaiting Seen includes all unseen referrals. Booking counts measure booking deadline compliance.',
   };
 }
 

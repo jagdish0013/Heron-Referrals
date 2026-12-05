@@ -18,15 +18,8 @@ import type { Organisation } from '../organisations/organisation.model.js';
 import type { Referral } from '../referrals/referral.model.js';
 import type { User } from '../users/user.model.js';
 
-export const ASSIGNMENT_STATUSES = [
-  'PENDING',
-  'ACCEPTED',
-  'REJECTED',
-  'ON_HOLD',
-  'REASSIGNED_OUT',
-  'SUPERSEDED',
-] as const;
-export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
+export type AssignmentStatus =
+  'PENDING' | 'ACCEPTED' | 'REJECTED' | 'ON_HOLD' | 'REASSIGNED_OUT' | 'SUPERSEDED';
 
 export class TriageAssignment extends Model<
   InferAttributes<TriageAssignment>,

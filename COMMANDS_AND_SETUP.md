@@ -55,13 +55,13 @@ cp .env.example .env
 docker compose up --build -d
 
 # 3. Run PostgreSQL database migrations (creates all tables & sequential BIGINT identity keys)
-docker compose exec api-1 npx sequelize-cli db:migrate
+docker compose exec -T api-1 npm run db:migrate
 
 # 4. Seed demo organisations, @yopmail.com users, patients, rules, and workflow referrals
-docker compose exec api-1 npx sequelize-cli db:seed:all
+docker compose exec -T api-1 npm run db:seed
 
 # 5. (Optional) Load 200,000 synthetic referrals + triage assignments into heron-clinic
-docker compose exec api-1 npm run seed:large
+docker compose exec -T api-1 npm run seed:large
 ```
 
 ### Useful Docker Management Commands
@@ -153,7 +153,7 @@ npm run dev:frontend
 
 ---
 
-## 5. Database Migrations, Seeding & Dump Commands
+## 5. Database Migrations, Seeding & Backup Commands
 
 ### Migrations & Seeders
 
@@ -175,17 +175,14 @@ npm run seed:large
 npm --workspace=backend run seed:large -- --count=1000 --batch=500
 ```
 
-### Database Backup & Restore (`database-dump/`)
+### Local Database Backup & Restore
 
 ```bash
-# Restore the included compressed dump (schema + seeded data + 200k dataset)
-pg_restore --no-owner --no-privileges -h localhost -U postgres -d heron_referrals database-dump/heron_referrals.dump
+# Create a local compressed backup
+pg_dump --no-owner --no-privileges -Fc -Z 9 -h localhost -U postgres -f heron_referrals.dump heron_referrals
 
-# Or apply schema only
-psql -h localhost -U postgres -d heron_referrals -f database-dump/heron_referrals_schema.sql
-
-# Create a fresh custom-format backup yourself
-pg_dump --no-owner --no-privileges -Fc -Z 9 -h localhost -U postgres -f database-dump/heron_referrals.dump heron_referrals
+# Restore the backup into an empty local database
+pg_restore --no-owner --no-privileges -h localhost -U postgres -d heron_referrals heron_referrals.dump
 ```
 
 ---

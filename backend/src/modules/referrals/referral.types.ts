@@ -25,44 +25,30 @@ export const SPECIALTIES = [
 ] as const;
 export type ReferralSpecialty = (typeof SPECIALTIES)[number];
 
-export const PATIENT_MATCH_STATUSES = [
-  'MATCH_FOUND',
-  'NO_MATCH_FOUND',
-  'MULTIPLE_MATCHES',
-  'MATCH_REQUIRES_CONFIRMATION',
-] as const;
-export type PatientMatchStatus = (typeof PATIENT_MATCH_STATUSES)[number];
+export type PatientMatchStatus =
+  'MATCH_FOUND' | 'NO_MATCH_FOUND' | 'MULTIPLE_MATCHES' | 'MATCH_REQUIRES_CONFIRMATION';
 
-export const PATIENT_MATCH_REASONS = [
-  'MRN',
-  'NAME_AND_DOB',
-  'MANUAL_SELECTION',
-  'CREATED_NEW',
-  'NONE',
-] as const;
-export type PatientMatchReason = (typeof PATIENT_MATCH_REASONS)[number];
+export type PatientMatchReason =
+  'MRN' | 'NAME_AND_DOB' | 'MANUAL_SELECTION' | 'CREATED_NEW' | 'NONE';
 
 export const TRIAGE_PRIORITIES = ['LOW', 'NORMAL', 'HIGH', 'URGENT'] as const;
 export type TriagePriority = (typeof TRIAGE_PRIORITIES)[number];
 
-export const BOOKING_STATUSES = ['UNBOOKED', 'BOOKED', 'REBOOKED'] as const;
-export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+export type BookingStatus = 'UNBOOKED' | 'BOOKED' | 'REBOOKED';
 
-export const WORKFLOW_ACTION_TYPES = [
-  'UPLOADED',
-  'SUBMITTED_FOR_TRIAGE',
-  'AUTO_REJECTED',
-  'TRIAGE_ACCEPTED',
-  'TRIAGE_REJECTED',
-  'TRIAGE_ON_HOLD',
-  'RESUBMITTED',
-  'TRIAGE_COMPLETED',
-  'TRIAGE_REASSIGNED',
-  'BOOKED',
-  'REBOOKED',
-  'MARKED_SEEN',
-] as const;
-export type WorkflowActionType = (typeof WORKFLOW_ACTION_TYPES)[number];
+export type WorkflowActionType =
+  | 'UPLOADED'
+  | 'SUBMITTED_FOR_TRIAGE'
+  | 'AUTO_REJECTED'
+  | 'TRIAGE_ACCEPTED'
+  | 'TRIAGE_REJECTED'
+  | 'TRIAGE_ON_HOLD'
+  | 'RESUBMITTED'
+  | 'TRIAGE_COMPLETED'
+  | 'TRIAGE_REASSIGNED'
+  | 'BOOKED'
+  | 'REBOOKED'
+  | 'MARKED_SEEN';
 
 export type FieldExtractionStatus = 'EXTRACTED' | 'MISSING' | 'AMBIGUOUS';
 

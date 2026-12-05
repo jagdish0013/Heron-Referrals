@@ -74,15 +74,9 @@ export const updateExtractedDataBodySchema = z
     expectedVersion: z.number().int().min(1).optional(),
   })
   .strict()
-  .refine(
-    (data) => {
-      const { expectedVersion: _v, ...rest } = data;
-      return Object.keys(rest).length > 0;
-    },
-    {
-      message: 'At least one field correction must be provided',
-    },
-  );
+  .refine((data) => Object.keys(data).some((key) => key !== 'expectedVersion'), {
+    message: 'At least one field correction must be provided',
+  });
 
 export const patchReferralBodySchema = z
   .object({
@@ -100,8 +94,10 @@ export const patchReferralBodySchema = z
         path: ['expectedVersion'],
       });
     }
-    const { expectedVersion: _ev, version: _v, ...rest } = data;
-    if (Object.keys(rest).length === 0) {
+    const hasEditableField = Object.keys(data).some(
+      (key) => key !== 'expectedVersion' && key !== 'version',
+    );
+    if (!hasEditableField) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: 'At least one referral field must be provided to update',

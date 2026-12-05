@@ -122,6 +122,5 @@ Every user belongs to exactly **one clinic (`organisationId`)** and has one role
 | `docs/`              | OpenAPI 3.0.3 specification (`openapi.yaml`)                                                                                                                                   |
 | `infra/nginx/`       | Nginx reverse proxy config routing UI, round-robin APIs, and sticky WebSockets                                                                                                 |
 | `screenshots/`       | Captured UI screenshots of login, dashboard, sample PDF extraction, triage, Admin tools, health, and API docs                                                                  |
-| `database-dump/`     | PostgreSQL 16 backup (`heron_referrals.dump` + `heron_referrals_schema.sql`)                                                                                                   |
 | `docker-compose.yml` | Full multi-container production-style stack definition                                                                                                                         |
 | `README.md`          | Setup, seed, 200k loader, demo logins, API key commands, test commands, and notes                                                                                              |

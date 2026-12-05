@@ -142,13 +142,6 @@ export function calculateBusinessHoursElapsed(
   return Math.round((totalMs / MS_PER_HOUR) * 100) / 100;
 }
 
-export function hasDeadlinePassed(deadlineAt: Date | null, now: Date = new Date()): boolean {
-  if (!deadlineAt) {
-    return false;
-  }
-  return now.getTime() > deadlineAt.getTime();
-}
-
 const UNBOOKED_STATES: ReadonlySet<ReferralState> = new Set([
   'RECEIVED',
   'AWAITING_TRIAGE',
@@ -170,7 +163,7 @@ export function isUrgentReferralOverdue(
   if (!UNBOOKED_STATES.has(params.state)) {
     return false;
   }
-  return hasDeadlinePassed(params.urgentDeadlineAt, now);
+  return now.getTime() > params.urgentDeadlineAt.getTime();
 }
 
 export async function recalculateOpenUrgentDeadlines(

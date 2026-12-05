@@ -21,17 +21,19 @@ Run these commands in order from the repository root:
 ```bash
 cp .env.example .env
 docker compose up --build -d
-docker compose exec api-1 npx sequelize-cli db:migrate
-docker compose exec api-1 npx sequelize-cli db:seed:all
+docker compose exec -T api-1 npm run db:migrate
+docker compose exec -T api-1 npm run db:seed
 ```
+
+The first build compiles the pinned MinIO community release inside Docker. Docker downloads the source and dependencies during the build.
 
 To generate the **200,000-referral** test dataset in the first organisation (`heron-clinic`):
 
 ```bash
-docker compose exec api-1 npm run seed:large
+docker compose exec -T api-1 npm run seed:large
 ```
 
-Re-running `seed:large` idempotently replaces previous `large-seed/%` synthetic records without removing the demo referrals or Organisation B data. Optional flags `--count=<N>` and `--batch=<N>` override defaults (`200000` records, `2500` batch size). Measured `seed:large` execution on PostgreSQL 16: `200,000` referrals and `28,572` triage assignments inserted into `heron-clinic` (`id: 1`) in **60.27s** (under the 10-minute target).
+Re-running `seed:large` idempotently replaces previous `large-seed/%` synthetic records without removing the demo referrals or Organisation B data. Optional flags `--count=<N>` and `--batch=<N>` override defaults (`200000` records, `2500` batch size). In the Docker Desktop verification run, `seed:large` inserted `200,000` referrals and `28,572` triage assignments into `heron-clinic` in **22.78 seconds**.
 
 ### Exposed Endpoints
 
@@ -130,12 +132,12 @@ npm --workspace=frontend run test
 
 ### On a Docker-Only Host (without host Node.js)
 
-Run workspace checks using ephemeral Node 22 containers attached to the Compose PostgreSQL service (or `frontend` unit tests standalone):
+Run the full workspace checks in a separate Compose project. It starts its own PostgreSQL and Redis services, applies migrations to `heron_referrals_test`, and runs `npm run check`.
 
 ```bash
-docker run --rm --network heron-referrals_heron-network -v "$PWD":/repo -w /repo \
-  -e DB_HOST=postgres -e DB_USER=postgres -e DB_PASSWORD=postgres -e DB_TEST_NAME=heron_referrals \
-  node:22-alpine sh -c "npm ci && npm run check"
+docker compose -p heron-referrals-test -f compose.test.yml build tests
+docker compose -p heron-referrals-test -f compose.test.yml run --rm -T tests
+docker compose -p heron-referrals-test -f compose.test.yml down
 ```
 
 ---
@@ -168,4 +170,8 @@ End-to-end UI and sample PDF extraction verification screenshots are stored in [
 - **Left Out**:
   - Public holiday calendars in urgent deadline calculation.
   - Admin processing-failures viewer, rule draft-preview UI, Prometheus metrics endpoint, and `@mention` comments from the optional stretch list.
-  - Note on clean Ubuntu Docker runtime check: tested here locally against PostgreSQL 16, Redis, MinIO, and Mailpit on Windows (`docker compose` could not be executed locally because Docker Engine is not installed on this machine).
+
+### 4. Docker Verification
+
+- Verified the Compose build, startup, migrations, demo seed, and all 86 automated tests on Docker Desktop with Linux containers. Both API replicas responded through Nginx.
+- Uploaded and downloaded all three supplied PDF samples and checked their extraction results. Seeded referrals contain demo metadata. To exercise the letter viewer, upload a PDF so the referral has a corresponding object in storage.

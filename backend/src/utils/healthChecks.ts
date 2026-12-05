@@ -19,7 +19,7 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Unknown error';
 }
 
-export async function checkDatabaseHealth(): Promise<DependencyCheckResult> {
+async function checkDatabaseHealth(): Promise<DependencyCheckResult> {
   const startedAt = performance.now();
   try {
     await sequelize.authenticate();
@@ -36,7 +36,7 @@ export async function checkDatabaseHealth(): Promise<DependencyCheckResult> {
   }
 }
 
-export async function checkRedisHealth(): Promise<DependencyCheckResult> {
+async function checkRedisHealth(): Promise<DependencyCheckResult> {
   const startedAt = performance.now();
   const client = new Redis({
     host: env.REDIS_HOST,
@@ -69,7 +69,7 @@ export async function checkRedisHealth(): Promise<DependencyCheckResult> {
   }
 }
 
-export async function checkMinioHealth(): Promise<DependencyCheckResult> {
+async function checkMinioHealth(): Promise<DependencyCheckResult> {
   const startedAt = performance.now();
   const minioHealthUrl = new URL('/minio/health/live', env.MINIO_ENDPOINT).toString();
   try {

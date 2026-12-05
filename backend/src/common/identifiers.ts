@@ -48,13 +48,6 @@ export function parseSafeDbInteger(value: unknown, fieldName = 'id'): number {
   throw new AppError(`Invalid ${fieldName} type`, 400, 'INVALID_ID');
 }
 
-export function parseNullableSafeDbInteger(value: unknown, fieldName = 'id'): number | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  return parseSafeDbInteger(value, fieldName);
-}
-
 export function parseSafeDbIntegerArray(value: unknown, fieldName = 'ids'): number[] | null {
   if (value === null || value === undefined) {
     return null;

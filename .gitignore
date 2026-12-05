@@ -2,6 +2,7 @@
 node_modules/
 .pnp
 .pnp.js
+.vscode/
 
 # Environment variables
 .env
@@ -29,6 +30,7 @@ pnpm-debug.log*
 tmp/
 temp/
 dump.rdb
+*.dump
 .DS_Store
 Thumbs.db
 

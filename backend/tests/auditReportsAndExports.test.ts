@@ -470,4 +470,51 @@ describe('Phase 6 Audit Logging, SQL Timezone Reports & Batched Async CSV Export
     expect(csvDownload.text).toContain('"\'=HYPERLINK(""http://evil"")"');
     expect(csvDownload.text).not.toContain('SECRET_NOTE_CONTENT_DO_NOT_AUDIT');
   });
+
+  it('counts overdue unseen referrals and late attendances as missed deadlines', async () => {
+    const reportPath = '/api/admin/reports/urgent-referrals';
+    const getReport = async () => {
+      const res = await request(app)
+        .get(reportPath)
+        .set('Authorization', `Bearer ${adminBToken}`)
+        .expect(200);
+      return (
+        res.body as { summary: { notSeenByDeadlineCount: number; awaitingSeenCount: number } }
+      ).summary;
+    };
+    const before = await getReport();
+    const now = Date.now();
+    const hour = 60 * 60 * 1000;
+    const earlierDeadline = new Date(now - 2 * hour);
+    const referral = {
+      organisationId: orgBId,
+      originalFilename: 'deadline-report.pdf',
+      fileSize: 500,
+      mimeType: 'application/pdf',
+      receivedAt: new Date(now - 3 * hour),
+      urgency: 'Urgent',
+    };
+
+    await Referral.bulkCreate([
+      { ...referral, pdfObjectKey: 'report-unseen-overdue.pdf', urgentDeadlineAt: earlierDeadline },
+      {
+        ...referral,
+        pdfObjectKey: 'report-unseen-before-deadline.pdf',
+        urgentDeadlineAt: new Date(now + hour),
+      },
+      {
+        ...referral,
+        pdfObjectKey: 'report-seen-late.pdf',
+        urgentDeadlineAt: earlierDeadline,
+        state: 'SEEN',
+        seenAt: new Date(now - hour),
+        seenByDeadline: false,
+      },
+    ]);
+
+    expect(await getReport()).toMatchObject({
+      notSeenByDeadlineCount: before.notSeenByDeadlineCount + 2,
+      awaitingSeenCount: before.awaitingSeenCount + 2,
+    });
+  });
 });

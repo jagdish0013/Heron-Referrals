@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: heron_referrals_test
+      POSTGRES_USER: heron_test
+      POSTGRES_PASSWORD: heron_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test:
+        ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'heron_test', '-d', 'heron_referrals_test']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  tests:
+    build:
+      context: .
+      dockerfile: infra/test/Dockerfile
+    environment:
+      NODE_ENV: test
+      DB_HOST: postgres
+      DB_NAME: heron_referrals_test
+      DB_USER: heron_test
+      DB_PASSWORD: heron_test
+      REDIS_HOST: redis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ['sh', '-ec', 'npm --workspace=backend run db:migrate && npm run check']

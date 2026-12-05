@@ -31,7 +31,7 @@ export const PERMISSIONS = {
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
-export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
+const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ADMIN: [
     PERMISSIONS.PROFILE_READ,
     PERMISSIONS.USERS_VIEW,
