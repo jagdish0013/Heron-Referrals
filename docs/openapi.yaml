@@ -1,0 +1,2569 @@
+openapi: 3.0.3
+info:
+  title: Heron Referrals API
+  version: 0.6.0
+  description: >
+    Multi-tenant B2B specialist clinic referral management API. Supports JWT user sessions
+    with role-based access control (ADMIN, CLINICIAN, COORDINATOR), patient matching,
+    PDF referral intake with local extraction, ordered triage rules and workflow state
+    transitions, urgent business-hour deadlines, confidential clinician triage notes,
+    optimistic concurrency locking, API keys (READ_ONLY / READ_WRITE) with cursor
+    pagination and Redis rate limiting, HMAC-SHA256 webhooks, email notifications,
+    immutable audit logs, timezone-aware reporting, and asynchronous CSV exports.
+servers:
+  - url: http://localhost
+    description: Nginx single entry point (Docker Compose)
+  - url: http://localhost:4000
+    description: Direct local API server
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: Organisation
+  - name: Patients
+  - name: Referrals
+  - name: Triage Rules
+  - name: Triage Queue
+  - name: Public API
+  - name: API Keys
+  - name: Webhooks
+  - name: Audit Logs
+  - name: Reports
+  - name: Exports
+  - name: Docs
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived JWT access token returned by /auth/login or /auth/refresh.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: heron_refresh_token
+      description: HttpOnly rotating refresh token cookie scoped to /api/v1/auth.
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Organisation-scoped API key with READ_ONLY (hrn_ro_...) or READ_WRITE (hrn_rw_...) permissions.
+    apiKeyBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: API Key (hrn_ro_... / hrn_rw_...)
+      description: API key passed in Authorization Bearer header.
+
+  schemas:
+    UserRole:
+      type: string
+      enum: [ADMIN, CLINICIAN, COORDINATOR]
+
+    Permission:
+      type: string
+      enum:
+        - PROFILE_READ
+        - USERS_VIEW
+        - USERS_MANAGE
+        - ORGANISATION_SETTINGS_MANAGE
+        - CLINICIAN_ACCESS
+        - COORDINATOR_ACCESS
+        - TRIAGE_NOTES_ACCESS
+        - PATIENTS_VIEW
+        - PATIENTS_MANAGE
+        - REFERRALS_INTAKE_VIEW
+        - REFERRALS_INTAKE_MANAGE
+        - TRIAGE_RULES_MANAGE
+        - TRIAGE_REASSIGN
+        - TRIAGE_QUEUE_VIEW
+        - TRIAGE_DECIDE
+        - REFERRALS_VIEW
+        - REFERRALS_BOOK
+        - REFERRALS_MARK_SEEN
+        - WORKFLOW_HISTORY_VIEW
+        - API_KEYS_MANAGE
+        - WEBHOOKS_MANAGE
+        - AUDIT_LOGS_VIEW
+        - REPORTS_VIEW
+        - REPORTS_EXPORT
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: Validation failed
+
+    AuthenticatedUserProfile:
+      type: object
+      required:
+        - id
+        - firstName
+        - lastName
+        - email
+        - role
+        - userTimezone
+        - organisationId
+        - organisationName
+        - organisationSlug
+        - organisationTimezone
+        - permissions
+      properties:
+        id:
+          type: integer
+          format: int64
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/UserRole'
+        userTimezone:
+          type: string
+          example: Australia/Sydney
+        organisationId:
+          type: integer
+          format: int64
+        organisationName:
+          type: string
+        organisationSlug:
+          type: string
+        organisationTimezone:
+          type: string
+          example: Australia/Sydney
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Permission'
+
+    LoginRequest:
+      type: object
+      required: [organisationSlug, email, password]
+      properties:
+        organisationSlug:
+          type: string
+          example: heron-clinic
+        email:
+          type: string
+          format: email
+          example: admin.heron.a@yopmail.com
+        password:
+          type: string
+          format: password
+
+    AuthSessionResponse:
+      type: object
+      required: [accessToken, expiresIn, user]
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: string
+          example: 15m
+        user:
+          $ref: '#/components/schemas/AuthenticatedUserProfile'
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        timezone:
+          type: string
+          example: Australia/Sydney
+
+    UserDto:
+      type: object
+      required:
+        - id
+        - organisationId
+        - firstName
+        - lastName
+        - email
+        - role
+        - timezone
+        - isActive
+        - lastLoginAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        organisationId:
+          type: integer
+          format: int64
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/UserRole'
+        timezone:
+          type: string
+        isActive:
+          type: boolean
+        lastLoginAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateUserRequest:
+      type: object
+      required: [firstName, lastName, email, password, role]
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+        role:
+          $ref: '#/components/schemas/UserRole'
+        timezone:
+          type: string
+          default: UTC
+        isActive:
+          type: boolean
+          default: true
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/UserRole'
+        timezone:
+          type: string
+
+    UpdateUserStatusRequest:
+      type: object
+      required: [isActive]
+      properties:
+        isActive:
+          type: boolean
+
+    PaginatedUsersResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserDto'
+        pagination:
+          type: object
+          required: [page, limit, total, totalPages]
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            total:
+              type: integer
+            totalPages:
+              type: integer
+
+    OrganisationDto:
+      type: object
+      required:
+        - id
+        - name
+        - slug
+        - timezone
+        - urgentDeadlineHours
+        - isActive
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        slug:
+          type: string
+        timezone:
+          type: string
+        urgentDeadlineHours:
+          type: integer
+          minimum: 1
+          maximum: 720
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpdateOrganisationRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        timezone:
+          type: string
+        urgentDeadlineHours:
+          type: integer
+          minimum: 1
+          maximum: 720
+
+    PatientDto:
+      type: object
+      required:
+        - id
+        - organisationId
+        - fullName
+        - normalizedFullName
+        - dateOfBirth
+        - mrn
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        organisationId:
+          type: integer
+          format: int64
+        fullName:
+          type: string
+        normalizedFullName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        mrn:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreatePatientRequest:
+      type: object
+      required: [fullName, dateOfBirth]
+      properties:
+        fullName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        mrn:
+          type: string
+          nullable: true
+
+    UpdatePatientRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        mrn:
+          type: string
+          nullable: true
+
+    ReferralState:
+      type: string
+      enum: [RECEIVED, AWAITING_TRIAGE, ON_HOLD, REJECTED, TRIAGED, BOOKED, SEEN]
+
+    TriagePriority:
+      type: string
+      enum: [LOW, NORMAL, HIGH, URGENT]
+
+    ProcessingStatus:
+      type: string
+      enum: [PENDING, PROCESSING, COMPLETED, FAILED]
+
+    UrgencyLevel:
+      type: string
+      enum: [Routine, Soon, Urgent]
+
+    ReferralSpecialty:
+      type: string
+      enum: [Cardiology, Dermatology, Orthopaedics, Neurology, Gastroenterology, Other]
+
+    PatientMatchStatus:
+      type: string
+      enum: [MATCH_FOUND, NO_MATCH_FOUND, MULTIPLE_MATCHES, MATCH_REQUIRES_CONFIRMATION]
+
+    ExtractedField:
+      type: object
+      required: [value, confidence, status]
+      properties:
+        value:
+          type: string
+          nullable: true
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        status:
+          type: string
+          enum: [EXTRACTED, MISSING, AMBIGUOUS]
+        sourceLabel:
+          type: string
+
+    ExtractedReferralFields:
+      type: object
+      properties:
+        patientName:
+          $ref: '#/components/schemas/ExtractedField'
+        dateOfBirth:
+          $ref: '#/components/schemas/ExtractedField'
+        mrn:
+          $ref: '#/components/schemas/ExtractedField'
+        referringPractice:
+          $ref: '#/components/schemas/ExtractedField'
+        referringDoctor:
+          $ref: '#/components/schemas/ExtractedField'
+        letterDate:
+          $ref: '#/components/schemas/ExtractedField'
+        urgency:
+          $ref: '#/components/schemas/ExtractedField'
+        specialty:
+          $ref: '#/components/schemas/ExtractedField'
+
+    ManualCorrections:
+      type: object
+      properties:
+        patientName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        mrn:
+          type: string
+          nullable: true
+        referringPractice:
+          type: string
+        referringDoctor:
+          type: string
+        letterDate:
+          type: string
+          format: date
+        urgency:
+          $ref: '#/components/schemas/UrgencyLevel'
+        specialty:
+          $ref: '#/components/schemas/ReferralSpecialty'
+
+    UploadReferralResponse:
+      type: object
+      required: [id, state, processingStatus, receivedAt, originalFilename, fileSize]
+      properties:
+        id:
+          type: integer
+          format: int64
+        state:
+          $ref: '#/components/schemas/ReferralState'
+        processingStatus:
+          $ref: '#/components/schemas/ProcessingStatus'
+        receivedAt:
+          type: string
+          format: date-time
+        originalFilename:
+          type: string
+        fileSize:
+          type: integer
+
+    VersionConflictResponse:
+      type: object
+      required: [success, code, message, currentVersion]
+      properties:
+        success:
+          type: boolean
+          example: false
+        code:
+          type: string
+          example: REFERRAL_VERSION_CONFLICT
+        message:
+          type: string
+        currentVersion:
+          type: integer
+          example: 5
+
+    PatchReferralRequest:
+      type: object
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          minimum: 1
+        patientName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        mrn:
+          type: string
+          nullable: true
+        referringPractice:
+          type: string
+        referringDoctor:
+          type: string
+        letterDate:
+          type: string
+          format: date
+        urgency:
+          $ref: '#/components/schemas/UrgencyLevel'
+        specialty:
+          $ref: '#/components/schemas/ReferralSpecialty'
+
+    PresenceViewer:
+      type: object
+      required: [userId, fullName, role, joinedAt]
+      properties:
+        userId:
+          type: integer
+          format: int64
+        fullName:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        joinedAt:
+          type: string
+          format: date-time
+
+    LinkPatientRequest:
+      type: object
+      required: [patientId]
+      properties:
+        patientId:
+          type: integer
+          format: int64
+
+    RuleConditionField:
+      type: string
+      enum: [URGENCY, SPECIALTY, REFERRING_PRACTICE, PATIENT_AGE]
+
+    RuleOperator:
+      type: string
+      enum: [EQUALS, NOT_EQUALS, GREATER_THAN, LESS_THAN, IS_ONE_OF]
+
+    RuleCombinator:
+      type: string
+      enum: [AND, OR]
+
+    RuleOutcomeType:
+      type: string
+      enum: [REQUIRE_ACCEPTANCES, AUTO_REJECT]
+
+    ApproverGroup:
+      type: string
+      enum: [ALL_CLINICIANS, ALL_ADMINS, NAMED_USERS]
+
+    TriageRuleConditionDto:
+      type: object
+      required: [field, operator, value]
+      properties:
+        id:
+          type: integer
+          format: int64
+        field:
+          $ref: '#/components/schemas/RuleConditionField'
+        operator:
+          $ref: '#/components/schemas/RuleOperator'
+        value:
+          oneOf:
+            - type: string
+            - type: integer
+            - type: array
+              items:
+                type: string
+
+    TriageRuleDto:
+      type: object
+      required:
+        - id
+        - organisationId
+        - name
+        - sortOrder
+        - isEnabled
+        - isArchived
+        - conditionCombinator
+        - outcomeType
+        - priority
+        - conditions
+      properties:
+        id:
+          type: integer
+          format: int64
+        organisationId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        sortOrder:
+          type: integer
+        isEnabled:
+          type: boolean
+        isArchived:
+          type: boolean
+        conditionCombinator:
+          $ref: '#/components/schemas/RuleCombinator'
+        outcomeType:
+          $ref: '#/components/schemas/RuleOutcomeType'
+        requiredAcceptanceCount:
+          type: integer
+          minimum: 1
+          maximum: 3
+          nullable: true
+        approverGroup:
+          $ref: '#/components/schemas/ApproverGroup'
+          nullable: true
+        namedUserIds:
+          type: array
+          items:
+            type: integer
+            format: int64
+          nullable: true
+        priority:
+          $ref: '#/components/schemas/TriagePriority'
+        autoRejectReason:
+          type: string
+          nullable: true
+        conditions:
+          type: array
+          items:
+            $ref: '#/components/schemas/TriageRuleConditionDto'
+
+    CreateTriageRuleRequest:
+      type: object
+      required: [name, conditionCombinator, conditions, outcomeType]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        isEnabled:
+          type: boolean
+          default: true
+        conditionCombinator:
+          $ref: '#/components/schemas/RuleCombinator'
+        conditions:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/TriageRuleConditionDto'
+        outcomeType:
+          $ref: '#/components/schemas/RuleOutcomeType'
+        requiredAcceptanceCount:
+          type: integer
+          minimum: 1
+          maximum: 3
+          nullable: true
+        approverGroup:
+          $ref: '#/components/schemas/ApproverGroup'
+          nullable: true
+        namedUserIds:
+          type: array
+          items:
+            type: integer
+            format: int64
+          nullable: true
+        priority:
+          $ref: '#/components/schemas/TriagePriority'
+          default: NORMAL
+        autoRejectReason:
+          type: string
+          nullable: true
+
+    TriageDecisionRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [ACCEPT, REJECT, ON_HOLD]
+        reason:
+          type: string
+          description: Mandatory for REJECT and ON_HOLD decisions
+
+    ReassignTriageRequest:
+      type: object
+      required: [toUserId]
+      properties:
+        fromUserId:
+          type: integer
+          format: int64
+          description: Optional when adding or assigning without replacing a specific active user
+        toUserId:
+          type: integer
+          format: int64
+
+    TriageNoteRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 4000
+
+    BookAppointmentRequest:
+      type: object
+      required: [appointmentAt]
+      properties:
+        appointmentAt:
+          type: string
+          format: date-time
+        appointmentReference:
+          type: string
+
+    MarkSeenRequest:
+      type: object
+      required: [appointmentReference]
+      properties:
+        appointmentReference:
+          type: string
+          minLength: 1
+          maxLength: 120
+        expectedVersion:
+          type: integer
+          minimum: 1
+
+    ApiKeyPermission:
+      type: string
+      enum: [READ_ONLY, READ_WRITE]
+
+    ApiKeyDto:
+      type: object
+      required: [id, organisationId, name, keyPrefix, permission, isActive, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        organisationId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        keyPrefix:
+          type: string
+          example: hrn_rw_a1b2c3d4
+        permission:
+          $ref: '#/components/schemas/ApiKeyPermission'
+        createdByUserId:
+          type: integer
+          format: int64
+        createdByName:
+          type: string
+          nullable: true
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    PublicReferralDto:
+      type: object
+      description: External-safe referral representation (never contains triage notes, private object keys, or internal audit trails).
+      required:
+        [id, referenceNumber, status, processingStatus, receivedAt, version, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        referenceNumber:
+          type: string
+          example: REF-100001
+        externalReference:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/ReferralState'
+        processingStatus:
+          $ref: '#/components/schemas/ProcessingStatus'
+        urgency:
+          type: string
+          nullable: true
+        specialty:
+          type: string
+          nullable: true
+        referringPractice:
+          type: string
+          nullable: true
+        referringDoctor:
+          type: string
+          nullable: true
+        receivedAt:
+          type: string
+          format: date-time
+        urgentDeadlineAt:
+          type: string
+          format: date-time
+          nullable: true
+        bookingStatus:
+          type: string
+          nullable: true
+        appointmentAt:
+          type: string
+          format: date-time
+          nullable: true
+        appointmentReference:
+          type: string
+          nullable: true
+        bookedAt:
+          type: string
+          format: date-time
+          nullable: true
+        bookedLate:
+          type: boolean
+          nullable: true
+        seenAt:
+          type: string
+          format: date-time
+          nullable: true
+        seenByDeadline:
+          type: boolean
+          nullable: true
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        patient:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: integer
+              format: int64
+            fullName:
+              type: string
+            dateOfBirth:
+              type: string
+              format: date
+            mrn:
+              type: string
+              nullable: true
+
+    PublicCursorPagination:
+      type: object
+      required: [limit, hasMore, nextCursor]
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasMore:
+          type: boolean
+        nextCursor:
+          type: string
+          nullable: true
+          description: Opaque base64url cursor derived from (updatedAt, id) for deterministic traversal.
+
+    WebhookEventType:
+      type: string
+      enum: [referral.status_changed, referral.triaged, referral.booked]
+
+    WebhookSubscriptionDto:
+      type: object
+      required: [id, organisationId, name, targetUrl, events, isEnabled, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        organisationId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        targetUrl:
+          type: string
+          format: uri
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookEventType'
+        isEnabled:
+          type: boolean
+        lastDeliveryAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AuditLogDto:
+      type: object
+      required: [id, organisationId, actorType, entityType, entityId, action, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        organisationId:
+          type: integer
+          format: int64
+        actorType:
+          type: string
+          enum: [USER, API_KEY, SYSTEM]
+        actorUserId:
+          type: integer
+          format: int64
+          nullable: true
+        actorApiKeyId:
+          type: integer
+          format: int64
+          nullable: true
+        entityType:
+          type: string
+          enum: [REFERRAL, PATIENT, TRIAGE_RULE, API_KEY, WEBHOOK, TRIAGE_NOTE]
+        entityId:
+          type: integer
+          format: int64
+        action:
+          type: string
+        beforeData:
+          type: object
+          nullable: true
+        afterData:
+          type: object
+          nullable: true
+        metadata:
+          type: object
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    ReportExportJobDto:
+      type: object
+      required: [id, organisationId, exportType, status, filters, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        organisationId:
+          type: integer
+          format: int64
+        requestedByUserId:
+          type: integer
+          format: int64
+        exportType:
+          type: string
+          enum: [REFERRALS]
+        filters:
+          type: object
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, COMPLETED, FAILED]
+        recordCount:
+          type: integer
+          nullable: true
+        failureSummary:
+          type: string
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+paths:
+  /health/live:
+    get:
+      tags: [Health]
+      summary: API liveness probe
+      responses:
+        '200':
+          description: API instance is alive
+
+  /health/ready:
+    get:
+      tags: [Health]
+      summary: API readiness probe checking PostgreSQL, Redis, and MinIO
+      parameters:
+        - in: query
+          name: verbose
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: All dependencies are ready
+        '400':
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: One or more dependencies are unavailable
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate with organisation slug, email, and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated session created; sets HttpOnly heron_refresh_token cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '400':
+          description: Request validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Invalid organisation, email, or password
+        '403':
+          description: User account or organisation is inactive
+        '429':
+          description: Login rate limit exceeded
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate refresh token cookie and issue a new JWT access token
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: New access token issued and refresh cookie rotated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          description: Missing, invalid, expired, or revoked refresh token
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke refresh token session and clear cookie
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: Logged out successfully
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get authenticated user profile and tenant context
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current authenticated user profile
+        '401':
+          description: Missing or invalid JWT access token
+    patch:
+      tags: [Auth]
+      summary: Update authenticated user's own name or timezone
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Updated user profile
+        '400':
+          description: Validation error
+        '401':
+          description: Unauthenticated
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: List organisation users with pagination and search (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 10
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: role
+          schema:
+            $ref: '#/components/schemas/UserRole'
+        - in: query
+          name: isActive
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: Paginated list of users in caller's organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedUsersResponse'
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Forbidden (non-ADMIN role)
+    post:
+      tags: [Users]
+      summary: Create a user within caller's organisation (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User created
+        '400':
+          description: Validation error
+        '403':
+          description: Forbidden (non-ADMIN role)
+        '409':
+          description: Email already exists in this organisation
+
+  /api/v1/users/{id}:
+    get:
+      tags: [Users]
+      summary: Get user by ID within caller's organisation (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: User found
+        '403':
+          description: Forbidden
+        '404':
+          description: User not found in caller's organisation
+    patch:
+      tags: [Users]
+      summary: Update user within caller's organisation (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: User updated
+        '400':
+          description: Validation error
+        '404':
+          description: User not found
+
+  /api/v1/users/{id}/status:
+    patch:
+      tags: [Users]
+      summary: Activate or deactivate user in caller's organisation (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserStatusRequest'
+      responses:
+        '200':
+          description: User status updated
+        '400':
+          description: Attempted self-deactivation or validation error
+        '404':
+          description: User not found
+
+  /api/v1/organisation:
+    get:
+      tags: [Organisation]
+      summary: Get current organisation settings (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current organisation settings
+        '403':
+          description: Forbidden (non-ADMIN role)
+    patch:
+      tags: [Organisation]
+      summary: Update organisation settings and recalculate open unbooked urgent deadlines (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrganisationRequest'
+      responses:
+        '200':
+          description: Updated organisation settings; recalculates open unbooked Urgent referral deadlines
+        '400':
+          description: Invalid timezone or urgentDeadlineHours
+
+  /api/v1/patients:
+    get:
+      tags: [Patients]
+      summary: List organisation patients with search and pagination (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 10
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: hasMrn
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: Paginated patients within caller's organisation
+        '403':
+          description: Forbidden (requires ADMIN or COORDINATOR)
+    post:
+      tags: [Patients]
+      summary: Create a patient within caller's organisation (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientRequest'
+      responses:
+        '201':
+          description: Patient created
+        '400':
+          description: Validation error
+        '409':
+          description: Duplicate MRN or duplicate Name+DOB within organisation
+
+  /api/v1/patients/{id}:
+    get:
+      tags: [Patients]
+      summary: Retrieve patient by ID within caller's organisation (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Patient details
+        '404':
+          description: Patient not found in caller's organisation
+    patch:
+      tags: [Patients]
+      summary: Update patient within caller's organisation (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePatientRequest'
+      responses:
+        '200':
+          description: Updated patient
+        '404':
+          description: Patient not found
+        '409':
+          description: Duplicate MRN within organisation
+
+  /api/v1/triage-rules:
+    get:
+      tags: [Triage Rules]
+      summary: List organisation triage rules ordered by priority evaluation order (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: includeArchived
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: Ordered list of triage rules and default fallback policy metadata
+        '403':
+          description: Forbidden (non-ADMIN role)
+    post:
+      tags: [Triage Rules]
+      summary: Create a triage rule for caller's organisation (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTriageRuleRequest'
+      responses:
+        '201':
+          description: Created triage rule
+        '400':
+          description: Validation error (incompatible field/operator, invalid outcome, or inactive/foreign named users)
+        '403':
+          description: Forbidden
+
+  /api/v1/triage-rules/reorder:
+    patch:
+      tags: [Triage Rules]
+      summary: Persist new sort order across organisation triage rules (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ruleIds]
+              properties:
+                ruleIds:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+      responses:
+        '200':
+          description: Reordered triage rules
+        '400':
+          description: Rule IDs do not match active organisation rules
+
+  /api/v1/triage-rules/{id}:
+    get:
+      tags: [Triage Rules]
+      summary: Get single triage rule (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Triage rule details
+        '404':
+          description: Rule not found
+    patch:
+      tags: [Triage Rules]
+      summary: Update triage rule configuration (does not rewrite past triage evaluation snapshots) (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTriageRuleRequest'
+      responses:
+        '200':
+          description: Updated triage rule
+        '400':
+          description: Validation error
+        '404':
+          description: Rule not found
+    delete:
+      tags: [Triage Rules]
+      summary: Delete rule, or safely archive when historical triage evaluations reference it (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Deleted or safely archived triage rule
+
+  /api/v1/triage-rules/{id}/status:
+    patch:
+      tags: [Triage Rules]
+      summary: Enable or disable a triage rule (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEnabled]
+              properties:
+                isEnabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated rule enablement status
+        '404':
+          description: Rule not found
+
+  /api/v1/triage/referrals:
+    get:
+      tags: [Triage Queue]
+      summary: List referrals awaiting triage (or all in-scope triage items for ADMIN/CLINICIAN) (Roles - ADMIN, CLINICIAN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: scope
+          schema:
+            type: string
+            enum: [awaiting, all]
+            default: awaiting
+        - in: query
+          name: priority
+          schema:
+            $ref: '#/components/schemas/TriagePriority'
+        - in: query
+          name: search
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Assigned/eligible referrals ordered with Urgent/overdue items surfaced
+        '403':
+          description: Forbidden (COORDINATOR cannot access clinician triage queue)
+
+  /api/v1/referrals:
+    post:
+      tags: [Referrals, Public API]
+      summary: Upload a referral PDF (max 10 MB) and enqueue extraction (JWT ADMIN/COORDINATOR or READ_WRITE API Key)
+      security:
+        - bearerAuth: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                externalReference:
+                  type: string
+                  maxLength: 128
+                  description: Optional partner external reference for organisation-scoped idempotent creation
+      responses:
+        '201':
+          description: Referral created in RECEIVED state with PENDING processing status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadReferralResponse'
+        '200':
+          description: Idempotent replay returned existing referral
+        '400':
+          description: Missing file or internal JWT validation failure
+        '401':
+          description: Unauthenticated, invalid, revoked, or expired API key
+        '403':
+          description: Forbidden (Clinician JWT or READ_ONLY API key cannot create referrals)
+        '413':
+          description: PDF exceeds 10 MB limit (Public API)
+        '415':
+          description: Unsupported media type (only application/pdf accepted on Public API)
+        '422':
+          description: Malformed PDF content or invalid externalReference (Public API)
+        '429':
+          description: API key Redis rate limit exceeded
+    get:
+      tags: [Referrals, Public API]
+      summary: List referrals (offset pagination + filters for internal JWT; cursor-based pagination + changedSince/status for Public API Key)
+      security:
+        - bearerAuth: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
+      parameters:
+        - in: query
+          name: status
+          description: Public API status filter
+          schema:
+            $ref: '#/components/schemas/ReferralState'
+        - in: query
+          name: changedSince
+          description: Public API ISO-8601 timestamp filter (returns updatedAt >= changedSince ordered updatedAt ASC, id ASC)
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: cursor
+          description: Public API opaque cursor returned by previous page nextCursor
+          schema:
+            type: string
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: state
+          schema:
+            $ref: '#/components/schemas/ReferralState'
+        - in: query
+          name: processingStatus
+          schema:
+            $ref: '#/components/schemas/ProcessingStatus'
+        - in: query
+          name: assignedClinicianId
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: specialty
+          schema:
+            $ref: '#/components/schemas/ReferralSpecialty'
+        - in: query
+          name: urgency
+          schema:
+            $ref: '#/components/schemas/UrgencyLevel'
+        - in: query
+          name: receivedFrom
+          schema:
+            type: string
+        - in: query
+          name: receivedTo
+          schema:
+            type: string
+        - in: query
+          name: overdueOnly
+          schema:
+            type: string
+            enum: ['true', 'false']
+        - in: query
+          name: patientName
+          schema:
+            type: string
+        - in: query
+          name: mrn
+          schema:
+            type: string
+        - in: query
+          name: referringPractice
+          schema:
+            type: string
+        - in: query
+          name: sortBy
+          schema:
+            type: string
+            enum: [receivedAt, updatedAt, urgentDeadlineAt, patientName, urgency, state]
+            default: receivedAt
+        - in: query
+          name: sortOrder
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: Paginated referrals (external-safe DTO + cursor pagination when called with API key)
+        '400':
+          description: Invalid query, sort field, or malformed cursor
+        '401':
+          description: Missing, invalid, revoked, or expired credential
+        '429':
+          description: API key rate limit exceeded
+
+  /api/v1/referrals/assignees:
+    get:
+      tags: [Referrals]
+      summary: List active Clinician and Admin assignees in caller's organisation for dashboard filter dropdowns
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Minimal assignee filter options within organisation
+
+  /api/v1/referrals/{id}:
+    get:
+      tags: [Referrals, Public API]
+      summary: Retrieve referral details (never includes triage notes; external API key receives partner-safe PublicReferralDto without storage URLs or internal audit metadata)
+      security:
+        - bearerAuth: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Referral detail
+        '401':
+          description: Unauthenticated, invalid, revoked, or expired credential
+        '403':
+          description: Forbidden for ineligible clinician
+        '404':
+          description: Referral not found in caller's organisation
+        '429':
+          description: API key rate limit exceeded
+    patch:
+      tags: [Referrals]
+      summary: Update permitted referral fields with optimistic concurrency version check (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchReferralRequest'
+      responses:
+        '200':
+          description: Referral updated and version incremented
+        '409':
+          description: Optimistic concurrency version conflict (REFERRAL_VERSION_CONFLICT) or non-editable state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionConflictResponse'
+
+  /api/v1/referrals/{id}/presence:
+    get:
+      tags: [Referrals]
+      summary: List currently viewing authorised users on a referral
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Active viewers scoped to organisation and referral
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  viewers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PresenceViewer'
+        '403':
+          description: Forbidden for ineligible clinician
+        '404':
+          description: Referral not found
+
+  /api/v1/referrals/{id}/letter:
+    get:
+      tags: [Referrals]
+      summary: Stream original referral PDF from private object storage
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Binary application/pdf stream
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Forbidden for ineligible clinician
+        '404':
+          description: Referral not found in caller's organisation
+
+  /api/v1/referrals/{id}/processing-status:
+    get:
+      tags: [Referrals]
+      summary: Retrieve PDF processing status and failure details if any (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Processing status metadata
+        '404':
+          description: Referral not found
+
+  /api/v1/referrals/{id}/extracted-data:
+    patch:
+      tags: [Referrals]
+      summary: Save manual corrections separately from original extraction (allowed in RECEIVED or ON_HOLD; recalculates Urgent deadline if urgency changed) (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualCorrections'
+      responses:
+        '200':
+          description: Updated referral detail with manual corrections
+        '400':
+          description: Validation error
+        '409':
+          description: State does not allow intake editing
+        '404':
+          description: Referral not found
+
+  /api/v1/referrals/{id}/patient-match:
+    get:
+      tags: [Referrals]
+      summary: Retrieve patient match status, reason, and suggested patients (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Patient matching evaluation
+        '404':
+          description: Referral not found
+
+  /api/v1/referrals/{id}/confirm-patient:
+    post:
+      tags: [Referrals]
+      summary: Confirm a suggested existing patient for the referral (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkPatientRequest'
+      responses:
+        '200':
+          description: Patient confirmed and linked to referral
+        '400':
+          description: Patient is not in suggested matches
+        '404':
+          description: Referral or patient not found in organisation
+
+  /api/v1/referrals/{id}/select-patient:
+    post:
+      tags: [Referrals]
+      summary: Manually select and link an existing organisation patient (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkPatientRequest'
+      responses:
+        '200':
+          description: Existing patient linked to referral
+        '404':
+          description: Referral or patient not found in organisation
+
+  /api/v1/referrals/{id}/create-patient:
+    post:
+      tags: [Referrals]
+      summary: Create a new organisation patient and link to the referral transactionally (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientRequest'
+      responses:
+        '201':
+          description: Patient created and linked to referral
+        '400':
+          description: Validation error
+        '404':
+          description: Referral not found
+        '409':
+          description: Duplicate MRN or Name+DOB within organisation
+
+  /api/v1/referrals/{id}/submit-for-triage:
+    post:
+      tags: [Referrals]
+      summary: Submit referral from RECEIVED or ON_HOLD into triage; evaluates rules, snapshots evaluation, assigns approvers or auto-rejects (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Referral transitioned to AWAITING_TRIAGE or REJECTED (on AUTO_REJECT)
+        '400':
+          description: Patient not linked yet or invalid referral state
+        '403':
+          description: Forbidden
+        '404':
+          description: Referral not found
+
+  /api/v1/referrals/{id}/triage:
+    get:
+      tags: [Referrals]
+      summary: Get triage evaluation snapshot, active assignments, decisions, and progress (never includes triage notes)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Triage details without private triage notes
+        '403':
+          description: Forbidden for ineligible clinician
+
+  /api/v1/referrals/{id}/triage-decisions:
+    post:
+      tags: [Referrals]
+      summary: Submit ACCEPT, REJECT, or ON_HOLD triage decision (Roles - ADMIN, CLINICIAN; submitter cannot triage own submission)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TriageDecisionRequest'
+      responses:
+        '200':
+          description: Decision recorded; transitions referral when threshold reached or rejected/held
+        '400':
+          description: Validation error (e.g., missing rejection/hold reason or duplicate acceptance)
+        '403':
+          description: Caller is not eligible or is the original submitter
+        '409':
+          description: Referral is not in AWAITING_TRIAGE state
+
+  /api/v1/referrals/{id}/triage-assignments:
+    patch:
+      tags: [Referrals]
+      summary: Reassign an active triage assignment in AWAITING_TRIAGE while preserving prior acceptances (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReassignTriageRequest'
+      responses:
+        '200':
+          description: Assignment updated and workflow history recorded
+        '400':
+          description: Target user invalid, inactive, duplicate, or is the submitter
+        '403':
+          description: Forbidden (non-ADMIN role)
+        '409':
+          description: Referral is not in AWAITING_TRIAGE state
+    post:
+      tags: [Referrals]
+      summary: Alias for PATCH /triage-assignments
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReassignTriageRequest'
+      responses:
+        '200':
+          description: Assignment updated
+
+  /api/v1/referrals/{id}/triage-notes:
+    get:
+      tags: [Referrals]
+      summary: List private clinical triage notes for referral (Roles - ADMIN, eligible CLINICIAN only; COORDINATOR strictly forbidden)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Triage notes list
+        '403':
+          description: Forbidden (COORDINATOR or ineligible CLINICIAN)
+    post:
+      tags: [Referrals]
+      summary: Add an immutable clinical triage note (Roles - ADMIN, eligible CLINICIAN only; COORDINATOR strictly forbidden)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TriageNoteRequest'
+      responses:
+        '201':
+          description: Triage note created
+        '403':
+          description: Forbidden
+
+  /api/v1/referrals/{id}/book:
+    post:
+      tags: [Referrals]
+      summary: Book or rebook appointment in TRIAGED or BOOKED state; sets bookedAt/bookedLate and preserves booking history (Roles - ADMIN, COORDINATOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookAppointmentRequest'
+      responses:
+        '200':
+          description: Appointment booked or rebooked
+        '400':
+          description: Validation error
+        '403':
+          description: Forbidden (CLINICIAN cannot book appointments)
+        '409':
+          description: Referral is not in TRIAGED or BOOKED state
+
+  /api/v1/referrals/{id}/bookings:
+    get:
+      tags: [Referrals]
+      summary: List current and previous booking records for referral
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Booking history
+
+  /api/v1/referrals/{id}/seen:
+    post:
+      tags: [Referrals, Public API]
+      summary: Mark a BOOKED referral as SEEN (final state) with validated appointmentReference (JWT ADMIN/CLINICIAN or READ_WRITE API Key)
+      security:
+        - bearerAuth: []
+        - apiKeyHeader: []
+        - apiKeyBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkSeenRequest'
+      responses:
+        '200':
+          description: Referral marked as SEEN
+        '400':
+          description: Validation error on internal request
+        '401':
+          description: Unauthenticated or invalid/revoked API key
+        '403':
+          description: Forbidden (COORDINATOR JWT or READ_ONLY API key)
+        '404':
+          description: Referral not found in organisation
+        '409':
+          description: Referral is not in BOOKED state or optimistic concurrency version conflict
+        '422':
+          description: Invalid or mismatched appointmentReference (Public API)
+        '429':
+          description: API key rate limit exceeded
+
+  /api/v1/referrals/{id}/history:
+    get:
+      tags: [Referrals]
+      summary: List immutable workflow history for referral (never includes triage notes)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Chronological workflow history entries
+
+  /api/docs:
+    get:
+      tags: [Docs]
+      summary: Local interactive HTML OpenAPI documentation viewer (also mounted at /api/v1/docs)
+      responses:
+        '200':
+          description: HTML API documentation page
+
+  /api/v1/openapi.yaml:
+    get:
+      tags: [Docs]
+      summary: Download raw OpenAPI 3.0 YAML specification
+      responses:
+        '200':
+          description: OpenAPI YAML document
+
+  /api/v1/openapi.json:
+    get:
+      tags: [Docs]
+      summary: Download parsed OpenAPI 3.0 JSON specification
+      responses:
+        '200':
+          description: OpenAPI JSON document
+
+  /api/admin/api-keys:
+    post:
+      tags: [API Keys]
+      summary: Create an organisation API key (complete secret shown once) (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, permission]
+              properties:
+                name:
+                  type: string
+                permission:
+                  $ref: '#/components/schemas/ApiKeyPermission'
+                expiresAt:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: API key metadata and one-time plaintextKey
+    get:
+      tags: [API Keys]
+      summary: List organisation API key metadata (never returns secrets or hashes) (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of API keys
+
+  /api/admin/api-keys/{id}:
+    get:
+      tags: [API Keys]
+      summary: Get single API key metadata (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Safe API key metadata
+
+  /api/admin/api-keys/{id}/revoke:
+    post:
+      tags: [API Keys]
+      summary: Revoke an active API key immediately (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Revoked API key metadata
+
+  /api/admin/webhooks:
+    post:
+      tags: [Webhooks]
+      summary: Create SSRF-validated webhook subscription (signingSecret returned once) (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Created subscription and one-time signingSecret
+    get:
+      tags: [Webhooks]
+      summary: List organisation webhook subscriptions (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Subscriptions list
+
+  /api/admin/webhooks/{id}:
+    get:
+      tags: [Webhooks]
+      summary: Retrieve webhook subscription metadata (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Subscription metadata
+    patch:
+      tags: [Webhooks]
+      summary: Update webhook subscription settings or enable/disable status (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Updated subscription
+    delete:
+      tags: [Webhooks]
+      summary: Delete webhook subscription (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Deleted confirmation
+
+  /api/admin/webhooks/{id}/rotate-secret:
+    post:
+      tags: [Webhooks]
+      summary: Rotate HMAC-SHA256 signing secret (returned once) (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: New signingSecret and updated subscription metadata
+
+  /api/admin/webhooks/deliveries:
+    get:
+      tags: [Webhooks]
+      summary: List durable webhook delivery attempts and statuses (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Safe delivery history log
+
+  /api/admin/webhooks/deliveries/{id}/retry:
+    post:
+      tags: [Webhooks]
+      summary: Manually retry an eligible failed/dead-letter webhook delivery (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Delivery re-queued for asynchronous worker retry
+
+  /api/admin/audit-logs:
+    get:
+      tags: [Audit Logs]
+      summary: Query immutable organisation audit logs with filters and cursor pagination (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Read-only paginated audit records
+
+  /api/admin/reports/urgent-referrals:
+    get:
+      tags: [Reports]
+      summary: Monthly urgent referral counts with booking and seen-by-booking-deadline metrics (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Monthly urgent report
+
+  /api/admin/reports/referrals-by-specialty:
+    get:
+      tags: [Reports]
+      summary: Monthly referral volume grouped by specialty in organisation timezone (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Specialty breakdown report
+
+  /api/admin/reports/average-booking-time:
+    get:
+      tags: [Reports]
+      summary: Average fractional days between received_at and booked_at grouped by specialty (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Booking turnaround time report
+
+  /api/admin/reports/exports:
+    post:
+      tags: [Exports]
+      summary: Request asynchronous batched CSV referral export stored in private MinIO storage (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Export job queued with PENDING status
+    get:
+      tags: [Exports]
+      summary: List organisation CSV export jobs (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Export jobs list
+
+  /api/admin/reports/exports/{id}:
+    get:
+      tags: [Exports]
+      summary: Get CSV export job status (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Export job status
+
+  /api/admin/reports/exports/{id}/download:
+    get:
+      tags: [Exports]
+      summary: Download completed UTF-8 CSV export directly through authenticated API without exposing storage URLs (Role - ADMIN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: CSV file stream
