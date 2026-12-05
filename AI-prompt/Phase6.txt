@@ -1,0 +1,1090 @@
+# Phase 6: Public API, API Keys, Webhooks, Email Notifications, Audit Logs and Reporting
+
+You are continuing development of **Heron Referrals**, a multi-tenant B2B referral management platform for specialist outpatient clinics.
+
+Phases 1–5 are already implemented.
+
+Your task is to implement Phase 6 completely while preserving all existing functionality and architecture.
+
+Before writing code, inspect the existing repository, database schema, authentication, organisation isolation, RBAC, referral workflow, background worker, Redis, MinIO, Mailpit, and real-time event architecture.
+
+Do not rebuild existing features unnecessarily.
+
+# 1. Existing Technology Stack
+
+Use the existing technologies:
+
+### Backend
+- Node.js
+- TypeScript
+- Express.js
+- PostgreSQL
+- Sequelize ORM
+- Redis
+- Socket.IO
+
+### Frontend
+- React
+- TypeScript
+- Vite
+- React Router
+- React Query
+- Axios
+
+### Infrastructure
+- Docker Compose
+- Nginx
+- Two API containers
+- PostgreSQL
+- Redis
+- MinIO
+- Background worker
+- Mailpit
+
+Use the existing ESLint and Prettier configuration.
+
+Do not introduce unnecessary frameworks, libraries, or infrastructure.
+
+# 2. Public API and API Key Management
+
+Implement a secure public API for external partner systems.
+
+Organisation Admins must be able to manage API keys for their own organisation.
+
+## 2.1 API Key Permissions
+
+Support these permissions:
+
+- READ_ONLY
+- READ_WRITE
+
+An API key must belong to exactly one organisation.
+
+READ_ONLY keys can:
+- List referrals.
+- Retrieve referral details.
+- Filter referrals by status.
+- Retrieve referrals changed since a specified timestamp.
+
+READ_WRITE keys can perform all READ_ONLY operations and:
+- Create referrals by uploading a PDF.
+- Mark eligible Booked referrals as Seen.
+
+READ_WRITE must not grant unrestricted access to administrative functionality.
+
+API keys must never bypass organisation isolation or referral validation.
+
+## 2.2 API Key Security
+
+Implement secure API key generation and storage.
+
+Requirements:
+
+1. Generate cryptographically secure random API keys.
+2. Use a recognisable prefix to identify the key type.
+3. Store only a secure hash of the complete API key.
+4. Never store plaintext API keys in the database.
+5. Display the complete key only once immediately after creation.
+6. Never return the complete key from subsequent API requests.
+7. Support key revocation.
+8. Reject revoked, invalid, or expired keys.
+9. Track key creation, last-used time, and revocation time.
+10. Identify the API key used for each API request.
+11. Do not expose API keys in logs or error responses.
+12. Apply rate limiting to each key.
+13. Keep API key management restricted to Admins in their own organisation.
+
+If expiry is implemented, make it optional and document its behaviour.
+
+## 2.3 API Key Database Model
+
+Create or update an API key model with appropriate fields:
+
+- id
+- organisationId
+- name
+- keyPrefix
+- keyHash
+- permission
+- createdBy
+- createdAt
+- lastUsedAt
+- revokedAt
+- expiresAt, if supported
+
+Use Sequelize migrations and appropriate indexes.
+
+## 2.4 API Key Management Endpoints
+
+Implement:
+
+POST /api/admin/api-keys
+- Create a new API key.
+- Require a name and permission.
+- Return the complete API key only once.
+
+GET /api/admin/api-keys
+- List API keys for the authenticated Admin's organisation.
+- Never return key hashes or complete secrets.
+
+GET /api/admin/api-keys/:id
+- Retrieve safe API key metadata.
+
+POST /api/admin/api-keys/:id/revoke
+- Revoke an API key.
+
+All endpoints must enforce authentication, organisation isolation, and Admin permissions.
+
+## 2.5 Public API Endpoints
+
+Implement versioned external API endpoints.
+
+Use the following base path:
+
+`/api/v1`
+
+### List referrals
+
+GET /api/v1/referrals
+
+Support:
+- Status filtering.
+- Changed-since filtering.
+- Cursor-based pagination.
+- Configurable page size with a safe maximum.
+- Stable ordering.
+- Next cursor in the response.
+
+Example:
+
+`GET /api/v1/referrals?status=BOOKED&limit=50`
+
+`GET /api/v1/referrals?changedSince=2026-12-01T00:00:00Z&limit=50`
+
+Requirements:
+- Apply organisation scoping from the authenticated API key.
+- Never accept organisation ID as an authority for tenant access.
+- Return only fields intended for external partner systems.
+- Never expose triage notes or restricted clinical information.
+
+### Get referral
+
+GET /api/v1/referrals/:id
+
+Return the referral information permitted for the external API.
+
+Do not return internal-only fields, triage notes, sensitive audit information, or private storage URLs.
+
+### Create referral
+
+POST /api/v1/referrals
+
+Support PDF upload and an optional external reference.
+
+Requirements:
+- Accept PDF only.
+- Enforce the existing 10 MB file size limit.
+- Validate the actual file content.
+- Use the existing secure document storage and extraction pipeline.
+- Use the API key's organisation.
+- Do not allow clients to choose another organisation.
+- Preserve the existing patient matching and referral submission workflow.
+- Return a useful response containing the created referral identifier and processing status.
+- Prevent accidental duplicate creation when the same external reference is submitted again, using a documented organisation-scoped idempotency strategy.
+
+Do not bypass Phase 3 extraction or Phase 4 workflow rules.
+
+### Mark referral as Seen
+
+POST /api/v1/referrals/:id/seen
+
+Requirements:
+- Only READ_WRITE API keys can use this operation.
+- Only Booked referrals can be marked Seen.
+- Validate the appointment reference.
+- Use the existing workflow service and state transition rules.
+- Record the change in referral history.
+- Apply optimistic concurrency where required.
+- Reject invalid transitions with appropriate HTTP errors.
+
+## 2.6 Cursor Pagination
+
+Implement reliable cursor-based pagination.
+
+Requirements:
+- Use stable ordering.
+- Avoid offset pagination for the external API.
+- Prevent duplicate records across consecutive pages.
+- Handle records updated while pagination is in progress as safely as possible.
+- Validate malformed cursors.
+- Ensure the cursor cannot change the authenticated organisation scope.
+
+Document the cursor structure and pagination behaviour.
+
+## 2.7 Rate Limiting
+
+Implement API key-based rate limiting.
+
+Requirements:
+- Apply limits per API key.
+- Use Redis so rate limits work across both API containers.
+- Return HTTP 429 when the limit is exceeded.
+- Include useful rate-limit response headers where appropriate.
+- Use a consistent error response.
+- Do not expose internal Redis errors.
+
+Document the configured rate limit and how it can be changed.
+
+# 3. OpenAPI Documentation
+
+Create complete OpenAPI documentation for the public API.
+
+Include:
+- API version.
+- Authentication scheme.
+- API key permissions.
+- Every public endpoint.
+- Query parameters.
+- Request body schemas.
+- PDF upload requirements.
+- Response schemas.
+- Cursor pagination.
+- Error responses.
+- HTTP 401, 403, 404, 409, 413, 415, 422, and 429 behaviour where applicable.
+
+Provide a way to view the API documentation locally.
+
+Ensure documentation accurately reflects implemented endpoints and schemas.
+
+# 4. Webhook System
+
+Implement outgoing webhooks for external partner integrations.
+
+Support these events:
+
+- referral.status_changed
+- referral.triaged
+- referral.booked
+
+## 4.1 Webhook Management
+
+Allow Admins to manage webhook subscriptions for their organisation.
+
+Suggested endpoints:
+
+POST /api/admin/webhooks
+GET /api/admin/webhooks
+GET /api/admin/webhooks/:id
+PATCH /api/admin/webhooks/:id
+DELETE /api/admin/webhooks/:id
+
+Each webhook should support:
+- Name.
+- Destination URL.
+- Subscribed events.
+- Enabled/disabled status.
+- Signing secret.
+- Created date.
+- Last delivery date.
+
+Requirements:
+- Validate destination URLs.
+- Prevent unsafe destinations and server-side request forgery (SSRF).
+- Do not permit arbitrary internal network access.
+- Use HTTPS in production.
+- Do not expose signing secrets after creation.
+- Allow an Admin to rotate a signing secret.
+- Enforce organisation ownership.
+
+## 4.2 Webhook Event Payloads
+
+Use a consistent payload format.
+
+Include:
+- Event ID.
+- Event type.
+- Event timestamp.
+- Organisation reference.
+- Referral reference.
+- Relevant event data.
+
+Only include information appropriate for the subscribed event.
+
+Never include:
+- Triage notes.
+- Passwords.
+- API keys.
+- Signing secrets.
+- Private object-storage URLs.
+- Unnecessary patient information.
+
+Avoid sending sensitive patient information unless it is explicitly required and permitted by the integration contract. Document the payload fields.
+
+## 4.3 Webhook Signing
+
+Sign webhook payloads using HMAC-SHA256.
+
+Include headers such as:
+
+- X-Heron-Event
+- X-Heron-Delivery
+- X-Heron-Signature
+- X-Heron-Timestamp
+
+Document how receiving systems verify signatures.
+
+Use the exact raw request body for signature verification.
+
+## 4.4 Reliable Webhook Delivery
+
+Webhook delivery must happen asynchronously.
+
+Requirements:
+1. Create a durable event or outbox record when the business transaction commits.
+2. A worker processes pending webhook deliveries.
+3. Deliver events to enabled subscriptions.
+4. Use bounded connection and response timeouts.
+5. Record HTTP response status and delivery outcome.
+6. Retry temporary failures using exponential backoff.
+7. Use a maximum retry count.
+8. Avoid duplicate delivery records for the same event and subscription.
+9. Ensure failed delivery does not roll back referral operations.
+10. Keep delivery attempts observable.
+11. Prevent infinite retry loops.
+12. Do not lose events when a worker or API container restarts.
+
+Use an outbox pattern or an equivalent durable approach.
+
+Do not rely only on in-memory events or fire-and-forget promises.
+
+## 4.5 Webhook Delivery Log
+
+Provide Admin access to webhook delivery history.
+
+Display:
+- Event type.
+- Webhook subscription.
+- Delivery status.
+- Attempt count.
+- Last attempt timestamp.
+- HTTP response status.
+- Next retry time.
+- Safe error summary.
+
+Allow Admins to retry eligible failed deliveries manually.
+
+Do not expose internal stack traces, signing secrets, or sensitive payload data in the UI.
+
+# 5. Email Notification System
+
+Implement email notifications through the existing background worker and Mailpit infrastructure.
+
+Use the existing email provider abstraction if one is already present.
+
+## 5.1 Required Notifications
+
+Implement these three required notification types:
+
+### A. Triage Assignment
+
+When a referral is assigned for triage, notify the assigned Clinician.
+
+Include:
+- Referral reference.
+- Patient information appropriate for the recipient.
+- Specialty.
+- Urgency.
+- Received date.
+- Link to the referral.
+
+Do not include triage notes.
+
+### B. Rejection or On Hold
+
+When a referral is rejected or placed on hold, notify the submitting Coordinator.
+
+Include:
+- Referral reference.
+- Patient name where appropriate.
+- Current status.
+- Decision reason.
+- Link to the referral.
+
+Ensure the recipient is the correct submitting Coordinator.
+
+### C. Urgent Booking Deadline Passed
+
+When an urgent referral passes its booking deadline without being booked, notify all Admins in the organisation.
+
+Requirements:
+- Send notifications only once per referral deadline event.
+- Avoid duplicate notifications across multiple workers.
+- Do not send alerts for referrals already booked.
+- Do not send alerts when the deadline has not actually passed.
+- Use the organisation timezone for display.
+- Handle worker retries safely.
+
+## 5.2 Email Architecture
+
+Requirements:
+- Send emails asynchronously.
+- Use durable background jobs.
+- Avoid sending duplicate emails.
+- Record notification status.
+- Handle temporary provider failures.
+- Retry with bounded exponential backoff.
+- Keep email templates separate from business logic.
+- Use environment variables for provider configuration.
+- Use Mailpit for local development and testing.
+
+Create clean HTML and plain-text templates.
+
+Do not send emails directly from HTTP controllers.
+
+## 5.3 Email Preferences and Security
+
+If adding notification preferences, ensure they cannot disable mandatory assignment, rejection/hold, or urgent deadline notifications unless the assignment's requirements explicitly permit it.
+
+Never expose internal secrets in email content.
+
+Avoid unnecessary sensitive patient data in subject lines.
+
+# 6. Audit Logging
+
+Implement comprehensive audit logging for the required entities and actions.
+
+Audit events must be durable and attributable.
+
+## 6.1 Required Audit Coverage
+
+Audit changes to:
+
+### Referrals
+- Creation.
+- Status changes.
+- Assignment and reassignment.
+- Triage decisions.
+- Booking and rebooking.
+- Seen status.
+- Relevant field updates.
+
+### Patients
+- Creation.
+- Updates.
+- Relevant data corrections.
+
+### Triage Rules
+- Creation.
+- Update.
+- Enable/disable.
+- Deletion or archival.
+
+### API Keys
+- Creation.
+- Revocation.
+- Permission changes, if supported.
+
+### Webhooks
+- Creation.
+- Update.
+- Enable/disable.
+- Deletion.
+- Secret rotation.
+
+### Triage Notes
+- Every time a Clinician or Admin opens or accesses triage notes.
+
+Triage-note access auditing is mandatory.
+
+## 6.2 Audit Record Structure
+
+Create an audit model containing:
+
+- id
+- organisationId
+- actorUserId, nullable for system actions
+- actorApiKeyId, nullable
+- actorType: USER, API_KEY, SYSTEM
+- entityType
+- entityId
+- action
+- beforeData, where appropriate
+- afterData, where appropriate
+- metadata
+- IP address, where available
+- user agent, where available
+- createdAt
+
+Use JSONB for suitable before/after data.
+
+Do not store passwords, plaintext API keys, webhook secrets, authentication tokens, or triage-note content in audit metadata.
+
+## 6.3 Audit Logging Behaviour
+
+Requirements:
+1. Record who performed an action.
+2. Record what changed.
+3. Record when it happened.
+4. Record the relevant organisation.
+5. Identify API key-based actions using the specific API key ID.
+6. Identify background system actions as SYSTEM.
+7. Keep audit records immutable through the application.
+8. Ensure audit records cannot be modified or deleted through ordinary application APIs.
+9. Record audit entries reliably alongside important business transactions.
+10. Do not allow audit failures to silently go unnoticed.
+
+For critical business operations, use the same database transaction or a transactional outbox approach to prevent business changes from being committed without their required audit records.
+
+## 6.4 Triage Note Access Audit
+
+Every successful opening or retrieval of triage notes must generate an audit record.
+
+Requirements:
+- Record the authenticated user.
+- Record the organisation.
+- Record the referral.
+- Record the access timestamp.
+- Record the access type where useful.
+
+Do not log the contents of the triage notes.
+
+Do not generate a successful-access audit event for a request that was denied before access.
+
+Ensure both REST and any relevant real-time access paths follow the same security and auditing rules.
+
+## 6.5 Audit History API and UI
+
+Provide authorised Admins with an audit history view.
+
+Suggested endpoint:
+
+GET /api/admin/audit-logs
+
+Support:
+- Entity type.
+- Entity ID.
+- Actor.
+- Action.
+- Date range.
+- Cursor pagination.
+
+Requirements:
+- Restrict access to Admins.
+- Apply organisation isolation.
+- Never expose secrets or sensitive note content.
+- Use efficient database queries.
+- Keep audit history read-only.
+
+Add an audit history page with filters and a detailed view of changes.
+
+# 7. Reporting Dashboard
+
+Implement the following reports from the original assignment.
+
+Reports must support date-range filters.
+
+Use the organisation's timezone for date grouping and reporting boundaries.
+
+## 7.1 Urgent Referrals by Month
+
+Report:
+- Number of urgent referrals per month.
+- Number seen by the relevant deadline.
+- Number not seen by the relevant deadline.
+
+Preserve the original requirement's wording and verify the relationship between the urgent booking deadline and the seen-by-deadline metric.
+
+Do not silently treat booking deadline and seen deadline as interchangeable.
+
+If the original workflow does not provide enough information to calculate this metric accurately, document the limitation and implement only what the available data supports.
+
+## 7.2 Referrals by Specialty and Month
+
+Report:
+- Specialty.
+- Month.
+- Referral count.
+
+Support date-range filtering.
+
+## 7.3 Average Days from Received to Booked
+
+Report:
+- Specialty.
+- Number of booked referrals.
+- Average elapsed days between received and booked.
+
+Use consistent timezone-aware date calculations.
+
+Define how fractional days are calculated and document the chosen method.
+
+Do not include referrals without a booking timestamp in this average.
+
+## 7.4 Reporting API
+
+Implement suitable Admin-only reporting endpoints.
+
+Suggested endpoints:
+
+GET /api/admin/reports/urgent-referrals
+GET /api/admin/reports/referrals-by-specialty
+GET /api/admin/reports/average-booking-time
+
+Requirements:
+- Organisation isolation.
+- Date-range validation.
+- Efficient SQL aggregation.
+- No loading all referral rows into Node.js memory.
+- Appropriate database indexes.
+- Consistent response structures.
+
+## 7.5 Reporting UI
+
+Create a reporting dashboard for Admins.
+
+Include:
+- Date-range selector.
+- Summary metrics.
+- Monthly charts.
+- Specialty breakdown.
+- Average booking time.
+- Loading and error states.
+- Empty-data states.
+
+Use the existing charting library if one is already installed. Do not add a large charting dependency without a clear need.
+
+# 8. Asynchronous CSV Export
+
+The assignment requires CSV exports that can handle potentially hundreds of thousands of records.
+
+Implement an asynchronous export system.
+
+## 8.1 Export Workflow
+
+Suggested endpoints:
+
+POST /api/admin/reports/exports
+GET /api/admin/reports/exports
+GET /api/admin/reports/exports/:id
+GET /api/admin/reports/exports/:id/download
+
+The workflow should:
+
+1. Admin requests an export with filters and date range.
+2. Validate the export request.
+3. Create an export job with PENDING status.
+4. A background worker processes the export.
+5. Stream database rows in batches.
+6. Generate a CSV without loading the complete dataset into memory.
+7. Store the resulting file in MinIO/S3-compatible storage.
+8. Update the job status.
+9. Allow the Admin to download the completed export securely.
+
+## 8.2 Export Job Status
+
+Support:
+
+- PENDING
+- PROCESSING
+- COMPLETED
+- FAILED
+
+Store:
+- Organisation ID.
+- Requested by user.
+- Export type.
+- Filters.
+- Status.
+- File object key.
+- Record count.
+- Created time.
+- Started time.
+- Completed time.
+- Failure summary.
+
+## 8.3 Export Security and Reliability
+
+Requirements:
+- Only Admins can create and download exports.
+- Organisation isolation must be enforced.
+- Do not expose public MinIO URLs.
+- Validate filters and permitted export fields.
+- Prevent CSV formula injection for cells beginning with dangerous spreadsheet formula characters.
+- Use UTF-8 encoding.
+- Use proper CSV escaping.
+- Stream large datasets.
+- Handle worker failures.
+- Avoid duplicate processing of the same job.
+- Apply reasonable retention or expiry configuration.
+- Never include triage notes in exported data.
+
+The export must work with the 200,000-referral dataset and should be designed to scale beyond it.
+
+# 9. Background Worker Architecture
+
+Inspect the existing worker implementation before adding new jobs.
+
+Use the existing background processing architecture where possible.
+
+Support durable jobs for:
+- Webhook delivery.
+- Email notifications.
+- Urgent deadline notifications.
+- CSV report exports.
+
+Requirements:
+- Jobs must survive API and worker restarts.
+- Failed jobs must have bounded retries.
+- Prevent duplicate processing where required.
+- Ensure idempotent job handlers.
+- Record job status and relevant failure information.
+- Do not run long-running export or delivery operations inside API requests.
+- Ensure multiple worker instances cannot accidentally execute the same non-repeatable operation simultaneously.
+
+If Redis-based queues are already configured, use the existing setup. If not, choose a durable queue strategy compatible with the current Docker architecture rather than creating an unnecessary second queue system.
+
+# 10. Security Requirements
+
+Review the full Phase 6 implementation for security.
+
+Mandatory checks:
+
+- API keys are hashed and never logged in plaintext.
+- API key permissions are enforced on every public endpoint.
+- Tenant isolation is enforced on all external and internal endpoints.
+- Webhook URLs are protected against SSRF.
+- Webhook signatures use HMAC-SHA256.
+- Webhook payloads contain no triage notes.
+- Email templates do not expose unnecessary patient information.
+- Audit logs do not contain secrets or sensitive note contents.
+- CSV exports do not contain triage notes.
+- File downloads require authentication and authorisation.
+- Rate limiting is shared across API containers.
+- All request inputs are validated.
+- SQL queries are safe.
+- Error responses do not expose internal implementation details.
+
+# 11. Database and Migration Requirements
+
+Use PostgreSQL and Sequelize.
+
+Create migrations for any new tables or fields required for:
+
+- API keys.
+- Webhook subscriptions.
+- Webhook event/outbox records.
+- Webhook delivery attempts.
+- Email notification records.
+- Audit logs.
+- Report export jobs.
+
+Use appropriate indexes and foreign keys.
+
+Requirements:
+- Preserve existing data.
+- Avoid destructive migrations.
+- Use UUID identifiers consistently with the existing project.
+- Use JSONB where appropriate.
+- Ensure organisation relationships are enforced.
+- Use database transactions for critical operations.
+- Avoid redundant indexes.
+
+# 12. Frontend Pages
+
+Implement the following Admin pages:
+
+1. API Key Management
+   - Create key.
+   - Show key once.
+   - List keys.
+   - Revoke key.
+
+2. Webhook Management
+   - Create subscription.
+   - Configure events.
+   - Enable/disable.
+   - Rotate secret.
+   - View delivery history.
+   - Retry eligible failed deliveries.
+
+3. Audit History
+   - Filter audit entries.
+   - View actor and action.
+   - Inspect safe before/after changes.
+
+4. Reporting Dashboard
+   - Date filters.
+   - Urgent referral report.
+   - Specialty report.
+   - Average booking time report.
+
+5. CSV Export Management
+   - Request export.
+   - View processing status.
+   - Download completed export.
+
+All pages must:
+- Respect existing authentication and RBAC.
+- Use existing layout and UI components.
+- Support loading, empty, and error states.
+- Provide clear confirmation for destructive actions.
+- Use React Query for server state.
+- Avoid unnecessary API requests.
+
+Do not expose Admin functionality to Clinicians or Coordinators.
+
+# 13. Testing Requirements
+
+Add comprehensive automated tests.
+
+## API Key Tests
+- Valid READ_ONLY key can read permitted data.
+- READ_ONLY key cannot create referrals.
+- READ_ONLY key cannot mark referrals Seen.
+- READ_WRITE key can perform permitted write operations.
+- Revoked key is rejected.
+- Invalid key is rejected.
+- Expired key is rejected if expiry is supported.
+- API key cannot access another organisation's data.
+- Plaintext key is never stored or returned again.
+
+## Public API Tests
+- Referral listing works.
+- Status filtering works.
+- Changed-since filtering works.
+- Cursor pagination works.
+- Invalid cursor is rejected.
+- Referral detail access is organisation-scoped.
+- PDF upload validates type and size.
+- Duplicate external references follow the documented idempotency behaviour.
+- Only Booked referrals can be marked Seen.
+- Invalid appointment references are rejected.
+- Rate limits return HTTP 429.
+
+## Webhook Tests
+- Required events are generated.
+- Delivery is asynchronous.
+- Payload signatures are valid.
+- Invalid destinations are rejected.
+- SSRF protections work.
+- Failed deliveries are retried.
+- Retry limits are enforced.
+- Duplicate delivery records are prevented.
+- Worker restart does not lose pending events.
+- Triage notes never appear in payloads.
+
+## Email Tests
+- Clinician receives triage assignment notification.
+- Submitting Coordinator receives rejection notification.
+- Submitting Coordinator receives on-hold notification.
+- All organisation Admins receive urgent deadline alerts.
+- Already booked referrals do not receive overdue booking alerts.
+- Duplicate emails are prevented.
+- Temporary email failures are retried.
+
+## Audit Tests
+- Referral changes generate audit records.
+- Patient changes generate audit records.
+- Triage rule changes generate audit records.
+- API key creation and revocation are audited.
+- Webhook configuration changes are audited.
+- API key actions identify the specific API key.
+- System actions identify SYSTEM as actor.
+- Triage-note opening generates an audit record.
+- Denied triage-note access does not generate a successful-access record.
+- Audit records do not contain secrets or triage-note content.
+- Ordinary APIs cannot modify or delete audit records.
+
+## Reporting Tests
+- Urgent monthly aggregation is correct.
+- Specialty monthly aggregation is correct.
+- Average received-to-booked calculation is correct.
+- Date-range boundaries respect organisation timezone.
+- Reports are organisation-scoped.
+- Unsupported metrics are documented rather than fabricated.
+
+## CSV Export Tests
+- Export jobs are created.
+- Export runs asynchronously.
+- Export streams data in batches.
+- Large exports do not load all rows into memory.
+- CSV values are correctly escaped.
+- Formula injection is prevented.
+- Failed exports can be identified.
+- Only authorised Admins can download exports.
+- Export files are organisation-scoped.
+
+## Regression Tests
+Run the existing Phase 1–5 tests and verify that authentication, referral workflow, triage, deadlines, real-time updates, presence, and concurrency remain functional.
+
+# 14. Code Quality Requirements
+
+Maintain the following standards:
+
+- TypeScript strict mode.
+- Avoid `any`.
+- No `@ts-ignore`.
+- No unused variables.
+- No unused imports.
+- No unused functions.
+- No unused components.
+- No unnecessary files.
+- No unnecessary dependencies.
+- No duplicate business logic.
+- No dead code.
+- No lint-disable hacks.
+- No unnecessary comments.
+- Use meaningful naming.
+- Keep controllers focused on HTTP handling.
+- Keep business logic in services.
+- Use proper transactions.
+- Validate all external inputs.
+- Use consistent error handling.
+- Keep services testable and maintainable.
+
+Maintain ESLint and Prettier across backend and frontend.
+
+Ensure existing commands continue to work:
+
+- `npm run lint`
+- `npm run lint:fix`
+- `npm run format`
+- `npm run format:check`
+- `npm run typecheck`
+- `npm run build`
+- `npm run test`
+
+Use the actual package scripts configured in the repository.
+
+# 15. Docker and Environment Configuration
+
+Ensure everything works with the existing Docker Compose architecture.
+
+Requirements:
+- API key authentication works through Nginx.
+- Rate limiting works across both API containers.
+- Background jobs work through the worker.
+- Webhook delivery works from the worker.
+- Email delivery works through Mailpit locally.
+- CSV exports are stored in MinIO.
+- API and worker health checks remain functional.
+- No Node.js installation is required on the host.
+
+Add new environment variables to `.env.example`.
+
+Never commit real API keys, signing secrets, SMTP credentials, or production credentials.
+
+# 16. README and Documentation
+
+Update the README with:
+
+- Public API authentication.
+- API key creation and revocation.
+- READ_ONLY and READ_WRITE permissions.
+- Public API endpoints.
+- Cursor pagination.
+- Rate limiting.
+- OpenAPI documentation.
+- Webhook setup.
+- Webhook signature verification example.
+- Webhook retry behaviour.
+- Email notification types.
+- Audit logging architecture.
+- Reporting calculations.
+- CSV export workflow.
+- New environment variables.
+- Docker setup.
+- Test commands.
+
+Include example API requests and responses.
+
+Clearly document any incomplete functionality or known limitations.
+
+# 17. Phase 6 Completion Checklist
+
+Before declaring Phase 6 complete, verify:
+
+- [ ] API key creation works.
+- [ ] API keys are securely hashed.
+- [ ] API key revocation works.
+- [ ] READ_ONLY and READ_WRITE permissions work.
+- [ ] Public referral listing works.
+- [ ] Changed-since filtering works.
+- [ ] Cursor pagination works.
+- [ ] Public referral details work.
+- [ ] PDF referral creation works.
+- [ ] Seen endpoint works with valid workflow conditions.
+- [ ] Rate limiting works across API containers.
+- [ ] OpenAPI documentation is complete.
+- [ ] Webhook subscriptions can be managed.
+- [ ] Webhook signatures are valid.
+- [ ] Webhook events are durable.
+- [ ] Webhook retries work.
+- [ ] Webhook delivery logs work.
+- [ ] Clinician assignment emails work.
+- [ ] Coordinator rejection and hold emails work.
+- [ ] Urgent deadline emails work.
+- [ ] Email retries and duplicate prevention work.
+- [ ] Required audit events are recorded.
+- [ ] Triage-note access is audited.
+- [ ] Audit history is read-only.
+- [ ] Reporting endpoints work.
+- [ ] Reporting dashboard works.
+- [ ] Asynchronous CSV exports work.
+- [ ] Large exports stream data efficiently.
+- [ ] All sensitive data restrictions are enforced.
+- [ ] Existing Phase 1–5 functionality remains intact.
+- [ ] ESLint passes.
+- [ ] Prettier checks pass.
+- [ ] TypeScript checks pass.
+- [ ] Builds pass.
+- [ ] Automated tests pass.
+- [ ] Docker Compose works successfully.
+
+# 18. Execution Instructions
+
+Work directly in the existing repository.
+
+Follow this sequence:
+
+1. Inspect the existing architecture and Phases 1–5.
+2. Identify missing functionality and existing reusable services.
+3. Present a concise implementation plan.
+4. Implement database migrations and models.
+5. Implement API key management and public API.
+6. Implement rate limiting and OpenAPI documentation.
+7. Implement durable webhook events and delivery.
+8. Implement email notifications and background processing.
+9. Implement audit logging and audit history.
+10. Implement reporting endpoints and dashboard.
+11. Implement asynchronous CSV export.
+12. Add comprehensive automated tests.
+13. Update README and environment configuration.
+14. Run lint, format, typecheck, build, and tests.
+15. Verify the complete Docker Compose environment.
+
+Do not stop after creating a plan or basic UI.
+
+Implement working backend functionality, frontend pages, database changes, background processing, and tests.
+
+Do not rewrite working Phase 1–5 functionality unnecessarily.
+
+If an existing architectural decision conflicts with this prompt, preserve the original assignment requirements and choose the safest compatible implementation.
+
+At completion, provide a report containing:
+
+- Features implemented.
+- Database migrations and models added.
+- API endpoints added.
+- API key security approach.
+- Webhook architecture and retry behaviour.
+- Email notification workflows.
+- Audit events implemented.
+- Reports and calculations implemented.
+- CSV export implementation.
+- Tests executed and results.
+- Lint, formatting, typecheck, and build results.
+- Docker verification results.
+- Incomplete requirements and known limitations.
+
+**The goal is a complete, secure, tested Phase 6 implementation—not merely API endpoints and demonstration screens.**

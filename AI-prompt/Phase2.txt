@@ -1,0 +1,604 @@
+# Phase 2: Authentication, Multi-Tenancy & Role-Based Access Control (RBAC)
+
+## Project: Heron Referrals
+
+You are continuing development of **Heron Referrals**, a multi-tenant B2B referral management platform for specialist outpatient clinics.
+
+Phase 1 is completed. First, inspect the existing repository, architecture, database configuration, Docker setup, ESLint, Prettier, and project structure.
+
+**Do not recreate the project or overwrite working Phase 1 functionality.** Extend the existing codebase while following its established architecture.
+
+---
+
+## 1. Technology Stack
+
+Use the existing Phase 1 stack:
+
+### Backend
+- Node.js
+- TypeScript
+- Express.js
+- PostgreSQL
+- Sequelize ORM
+- JWT authentication
+- bcrypt or bcryptjs for password hashing
+
+### Frontend
+- React
+- TypeScript
+- Vite
+- React Router
+- Axios
+- React Query
+
+### Infrastructure
+- Docker Compose
+- Nginx
+- PostgreSQL
+- Redis, if already configured
+- Existing environment configuration
+
+Do not introduce MySQL. PostgreSQL is the only database.
+
+---
+
+## 2. Mandatory Project-Wide Coding Standards
+
+Apply these standards to every file created or modified:
+
+- Use TypeScript strictly.
+- Follow the existing ESLint and Prettier configurations.
+- Do not add unnecessary comments.
+- Do not create unused variables, imports, functions, components, files, or dependencies.
+- Remove dead code instead of keeping it.
+- Avoid `any` wherever possible.
+- Do not use `@ts-ignore` or disable lint rules to bypass errors.
+- Avoid duplicate logic and unnecessary abstractions.
+- Use meaningful variable, function, component, and file names.
+- Keep controllers, services, routes, middleware, and database models separated according to the existing architecture.
+- Keep business logic out of route handlers and React components.
+- Validate all incoming API data.
+- Handle errors consistently.
+- Never expose passwords, password hashes, JWT secrets, or sensitive authentication data in API responses or logs.
+- Never hardcode credentials or secrets.
+- Use environment variables for configuration.
+
+After implementation, run:
+
+1. ESLint
+2. Prettier format check
+3. TypeScript type checking
+4. Backend tests
+5. Frontend tests
+6. Production build
+
+Fix all errors before declaring Phase 2 complete.
+
+---
+
+## 3. Organisation and Multi-Tenant Architecture
+
+Heron Referrals is a multi-tenant application.
+
+Each organisation must have completely isolated data.
+
+Implement an organisation model with:
+
+- UUID primary key
+- Organisation name
+- Unique organisation identifier or slug
+- Timezone
+- Urgent referral deadline configuration (default: 48 business hours)
+- Created timestamp
+- Updated timestamp
+- Active/inactive status
+
+Use the existing database naming conventions.
+
+### Multi-Tenancy Rules
+
+1. Every authenticated user must belong to an organisation.
+2. Every authenticated request must have a validated organisation context.
+3. Users can only access data belonging to their organisation.
+4. Never trust an organisation ID supplied by the frontend without validating access.
+5. Do not allow users to access another organisation's records by changing an ID in the URL or request body.
+6. Apply organisation filtering at the service/database query level, not only in the frontend.
+7. Ensure all organisation-specific database queries enforce tenant isolation.
+8. Cross-organisation access must return an appropriate HTTP error without revealing whether another organisation's record exists.
+
+Implement reusable tenant-context middleware and service-level safeguards.
+
+---
+
+## 4. User Management
+
+Create a User model with:
+
+- UUID primary key
+- Organisation ID
+- First name
+- Last name
+- Email address
+- Password hash
+- Role
+- Timezone
+- Active/inactive status
+- Last login timestamp
+- Created timestamp
+- Updated timestamp
+
+### Supported Roles
+
+Implement exactly these three application roles:
+
+1. ADMIN
+2. CLINICIAN
+3. COORDINATOR
+
+### User Rules
+
+- Email addresses must be unique within an organisation.
+- The same email may exist in different organisations.
+- Passwords must be securely hashed.
+- Never return password hashes in API responses.
+- Inactive users cannot sign in.
+- Every user must have an assigned organisation and role.
+- Validate roles on the backend.
+- Do not allow a user to change their own role through a profile update.
+
+The user timezone must be stored because future referral deadline calculations will depend on organisation and user timezone requirements.
+
+---
+
+## 5. Authentication
+
+Implement email/password authentication.
+
+### Required APIs
+
+#### POST /api/v1/auth/login
+
+Request:
+- email
+- password
+
+Expected behaviour:
+- Validate the request.
+- Find the user within the appropriate organisation authentication context.
+- Verify the password.
+- Check that the user is active.
+- Generate a secure access token.
+- Return authenticated user information and token details.
+- Never return the password or password hash.
+
+Important: Because this is a multi-tenant platform, design organisation identification during login carefully. Use a validated organisation slug/identifier or another explicit organisation selection mechanism. Do not assume that email alone identifies a unique user globally.
+
+#### POST /api/v1/auth/refresh
+
+Implement secure token refresh if the selected authentication design uses refresh tokens.
+
+- Validate the refresh token.
+- Rotate refresh tokens if applicable.
+- Reject expired, invalid, or revoked tokens.
+- Store refresh-token state securely if persistence is required.
+- Never trust a refresh token without validating its user and organisation.
+
+#### POST /api/v1/auth/logout
+
+- Invalidate or revoke the refresh token/session where applicable.
+- Clear authentication state on the frontend.
+- Return a consistent success response.
+
+#### GET /api/v1/auth/me
+
+Return the currently authenticated user's profile:
+
+- User ID
+- First name
+- Last name
+- Email
+- Role
+- Organisation ID
+- Organisation name
+- User timezone
+- Organisation timezone
+
+Do not expose sensitive fields.
+
+---
+
+## 6. Authentication and Authorisation Middleware
+
+Implement reusable middleware for:
+
+### Authentication Middleware
+
+- Validate JWT access tokens.
+- Extract user ID and organisation context.
+- Verify the authenticated user exists and is active.
+- Attach authenticated user information to the request context.
+- Reject missing, expired, or invalid tokens.
+- Return HTTP 401 for unauthenticated requests.
+
+### Role-Based Access Middleware
+
+Create reusable role-based authorisation middleware.
+
+Example usage:
+
+- `requireAuth`
+- `requireRole('ADMIN')`
+- `requireRole('ADMIN', 'CLINICIAN')`
+
+Rules:
+
+- ADMIN can access administrative functionality.
+- CLINICIAN can access clinician functionality.
+- COORDINATOR can access coordinator functionality.
+- Access must be checked on the backend.
+- Frontend route protection is not a replacement for backend authorisation.
+
+Return HTTP 403 when an authenticated user does not have permission.
+
+Keep role definitions centralised and strongly typed.
+
+---
+
+## 7. Role Permissions Foundation
+
+Implement a centralised permission structure for future phases.
+
+Use the following initial permissions:
+
+| Feature | Admin | Clinician | Coordinator |
+|---|---|---|---|
+| Sign in | Yes | Yes | Yes |
+| View own profile | Yes | Yes | Yes |
+| Manage organisation users | Yes | No | No |
+| View organisation users | Yes | No | No |
+| Manage organisation settings | Yes | No | No |
+| Access clinician functionality | Yes | Yes | No |
+| Access coordinator functionality | Yes | No | Yes |
+| Access triage notes | Yes | Yes | No |
+
+Important:
+
+- Triaging and referral permissions will be implemented in later phases.
+- Do not implement referral management in this phase.
+- Do not expose triage notes or their contents to Coordinators.
+- Treat Admin and Clinician access to triage notes as a future permission requirement; actual notes and audit functionality will be implemented later.
+- Keep permission checks reusable and easy to extend.
+
+---
+
+## 8. Frontend Authentication
+
+Implement the authentication UI using the existing React application.
+
+### Login Page
+
+Create a professional, clean login page for Heron Referrals.
+
+Required fields:
+- Organisation identifier/slug
+- Email address
+- Password
+
+Include:
+- Form validation
+- Show/hide password
+- Loading state
+- API error messages
+- Invalid credentials handling
+- Inactive account handling
+- Responsive design
+
+Use the existing UI design system if Phase 1 already established one.
+
+### Authentication State
+
+Implement a centralised authentication mechanism.
+
+It must:
+
+- Store the authenticated user profile.
+- Manage access-token lifecycle.
+- Support refresh-token handling if implemented by the backend.
+- Handle logout.
+- Handle expired sessions.
+- Redirect unauthenticated users to login.
+- Restore the authenticated session safely after page refresh.
+
+Prefer secure, HttpOnly cookies for refresh tokens when supported by the architecture. Avoid storing long-lived sensitive tokens in localStorage.
+
+### Protected Routes
+
+Implement reusable protected routes.
+
+Examples:
+
+- `/login`
+- `/dashboard`
+- `/profile`
+- `/admin/users`
+- `/admin/settings`
+
+Apply role-based route protection.
+
+Users must not be able to access restricted pages by manually entering URLs.
+
+Display a suitable unauthorised page or redirect when access is denied.
+
+---
+
+## 9. Admin User Management
+
+Implement basic user management for Admin users only.
+
+### APIs
+
+- GET `/api/v1/users`
+- GET `/api/v1/users/:id`
+- POST `/api/v1/users`
+- PATCH `/api/v1/users/:id`
+- PATCH `/api/v1/users/:id/status`
+
+Requirements:
+
+- Only Admins can manage users.
+- All user queries must be organisation-scoped.
+- Support pagination for the user list.
+- Support search by name or email.
+- Validate email addresses.
+- Validate supported roles.
+- Prevent duplicate emails within the same organisation.
+- Do not return password hashes.
+- Passwords must be hashed before storage.
+- Do not allow users to update their own role or organisation.
+- Do not permit cross-organisation user modification.
+
+### Frontend
+
+Create an Admin Users page with:
+
+- User listing
+- Search
+- Pagination
+- Create user form
+- Edit user form
+- Role selection
+- Active/inactive status
+- Basic validation and error handling
+
+Only Admin users should see and access this page.
+
+---
+
+## 10. Database Migrations and Seed Data
+
+Create Sequelize migrations and seeders for:
+
+- Organisations
+- Users
+
+Do not modify or delete existing Phase 1 seed data unnecessarily.
+
+### Seed Requirements
+
+Create at least two organisations:
+
+**Organisation A**
+- One Admin
+- One Clinician
+- One Coordinator
+
+**Organisation B**
+- One Admin
+- One Clinician
+- One Coordinator
+
+Use different organisation IDs and demonstrate tenant isolation.
+
+Seed predictable demo credentials and document them in the README.
+
+Use secure password hashing even for seeded users.
+
+Ensure seed commands are repeatable or safely handle existing seed records.
+
+---
+
+## 11. Security Requirements
+
+Implement the following:
+
+- Password hashing using bcrypt or bcryptjs.
+- JWT signature and expiry validation.
+- Secure environment-based secrets.
+- Request validation.
+- Login rate limiting.
+- Appropriate CORS configuration.
+- Secure cookie settings where cookies are used.
+- Protection against organisation ID manipulation.
+- Consistent error responses.
+- No sensitive data in logs.
+- No password or token leakage in API responses.
+- Protection against privilege escalation.
+- No trusting frontend-supplied roles or permissions.
+
+Do not implement an unnecessary complex security framework. Keep the solution maintainable and production-oriented.
+
+---
+
+## 12. Testing Requirements
+
+Write meaningful tests for backend authentication, authorisation, and tenant isolation.
+
+### Authentication Tests
+
+- Successful login.
+- Incorrect password.
+- Unknown user.
+- Inactive user.
+- Missing credentials.
+- Invalid JWT.
+- Expired JWT.
+- Logout and refresh behaviour.
+
+### RBAC Tests
+
+- Admin can access Admin endpoints.
+- Clinician cannot access Admin endpoints.
+- Coordinator cannot access Admin endpoints.
+- Unauthenticated requests return 401.
+- Authenticated users without permission return 403.
+
+### Multi-Tenant Tests
+
+- Organisation A cannot access Organisation B users.
+- Organisation A cannot update Organisation B users.
+- Changing an organisation ID in the request cannot bypass tenant isolation.
+- Same email can exist in two different organisations.
+- Duplicate email within one organisation is rejected.
+
+### Frontend Tests
+
+- Login form validation.
+- Successful login.
+- Failed login.
+- Protected route behaviour.
+- Role-based navigation.
+- Logout behaviour.
+
+Use the testing framework already configured in Phase 1.
+
+---
+
+## 13. API Documentation
+
+Update the existing OpenAPI/Swagger documentation.
+
+Document:
+
+- Authentication endpoints.
+- User management endpoints.
+- Request and response schemas.
+- Authentication requirements.
+- Role requirements.
+- HTTP status codes.
+- Error response structure.
+
+Keep API documentation consistent with the actual implementation.
+
+---
+
+## 14. Docker and Deployment Compatibility
+
+Continue using the existing Docker Compose architecture.
+
+Ensure:
+
+- Authentication works through the Nginx entry point.
+- Both API containers can authenticate requests.
+- Authentication state does not depend on in-memory session storage.
+- Both API instances connect to the same PostgreSQL database.
+- Migrations can be executed reliably.
+- Seed commands work inside Docker.
+- Frontend can communicate with the API through the configured entry point.
+
+Do not break Phase 1 health checks, readiness checks, load balancing, or service startup.
+
+---
+
+## 15. Documentation Updates
+
+Update the existing README with:
+
+- Phase 2 implementation details.
+- Authentication flow.
+- Multi-tenant architecture.
+- Supported roles.
+- Role permission summary.
+- Demo login credentials for both organisations.
+- How to create users.
+- How to run migrations.
+- How to run seeders.
+- How to run authentication and RBAC tests.
+- Relevant environment variables.
+
+Do not remove existing Phase 1 documentation.
+
+---
+
+## 16. Final Acceptance Criteria
+
+Phase 2 is complete only when:
+
+1. Users can log in using organisation identifier, email, and password.
+2. Passwords are securely hashed.
+3. JWT authentication works.
+4. Logout and refresh behaviour work as designed.
+5. `/auth/me` returns the authenticated user profile.
+6. Admin, Clinician, and Coordinator roles work.
+7. Backend role-based authorisation is enforced.
+8. Organisation-level data isolation is enforced.
+9. Admin can manage users within their own organisation.
+10. Users cannot access another organisation's records.
+11. Frontend login and protected routes work.
+12. Role-based navigation works.
+13. Both organisations have seeded users for all three roles.
+14. Authentication works through Nginx and both API containers.
+15. OpenAPI documentation is updated.
+16. Automated tests pass.
+17. ESLint passes.
+18. Prettier check passes.
+19. TypeScript type checking passes.
+20. Frontend and backend production builds succeed.
+21. Existing Phase 1 functionality remains working.
+
+---
+
+## Important Scope Restrictions
+
+Do not implement the following in Phase 2:
+
+- Patient management
+- Referral creation or management
+- PDF upload or extraction
+- Patient matching
+- Triage rules
+- Referral workflow
+- Clinician triage decisions
+- Urgent booking deadlines
+- Referral notifications
+- Webhooks
+- Reporting
+
+These belong to later phases.
+
+**Focus only on authentication, user management, multi-tenancy, and RBAC.**
+
+## Final Instruction to the AI Agent
+
+Before coding:
+
+1. Inspect the existing repository.
+2. Understand the Phase 1 implementation.
+3. Identify what already exists and what is missing.
+4. Prepare a short implementation plan.
+5. Implement Phase 2 incrementally.
+6. Reuse existing code and configurations wherever appropriate.
+7. Run all required checks and tests.
+8. Fix all issues introduced by this phase.
+
+At completion, provide:
+
+- Summary of implemented features.
+- Database migrations and seeders created.
+- API endpoints implemented.
+- Frontend pages/components created.
+- Demo credentials for both organisations and all roles.
+- Test results.
+- ESLint, Prettier, typecheck, and build results.
+- Any remaining issues or incomplete requirements.
+
+Do not claim completion if any acceptance criterion is failing.

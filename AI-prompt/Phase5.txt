@@ -1,0 +1,594 @@
+# Phase 5: Referral Management Dashboard, Real-Time Updates & Concurrency
+
+You are continuing development of **Heron Referrals**, a multi-tenant B2B referral management platform for specialist outpatient clinics.
+
+Phases 1–4 are already implemented. Before making changes, inspect the existing project structure, database models, API routes, services, authentication, RBAC, workflow logic, and frontend components.
+
+Your task is to implement Phase 5 completely while preserving all existing functionality.
+
+## 1. Project Technology
+
+Use the existing stack:
+
+**Backend**
+- Node.js
+- TypeScript
+- Express.js
+- PostgreSQL
+- Sequelize ORM
+- Redis, if already configured
+- Socket.IO for real-time communication, if compatible with the existing architecture
+
+**Frontend**
+- React
+- TypeScript
+- Vite
+- React Router
+- React Query
+- Axios
+
+**Infrastructure**
+- Docker Compose
+- Nginx
+- Two API containers behind the existing entry point
+- Existing PostgreSQL, Redis, MinIO, worker, and Mailpit services
+
+Do not replace existing technologies or introduce unnecessary dependencies.
+
+## 2. Referral Management Dashboard
+
+Build a complete referral management dashboard.
+
+The dashboard must display referrals according to the authenticated user's organisation and permissions.
+
+Display the following information:
+
+- Referral reference number
+- Patient name
+- MRN
+- Referring practice
+- Referring doctor
+- Specialty
+- Urgency
+- Current workflow status
+- Assigned clinician(s)
+- Received date and time
+- Booking deadline
+- Overdue indicator
+- Last updated date and time
+
+Use clear status indicators for:
+
+- Received
+- Awaiting triage
+- On hold
+- Rejected
+- Triaged
+- Booked
+- Seen
+
+Show an overdue indicator when an urgent referral has passed its booking deadline and has not been booked.
+
+Do not expose triage notes to Coordinators.
+
+## 3. Referral Search, Filtering and Sorting
+
+Implement server-side filtering, sorting, and pagination.
+
+Required filters:
+
+- Referral status
+- Assigned clinician
+- Specialty
+- Urgency
+- Received date range
+- Overdue referrals
+- Patient name
+- MRN
+- Referring practice
+
+Sorting options:
+
+- Received date
+- Last updated date
+- Booking deadline
+- Patient name
+- Urgency
+- Status
+
+Support ascending and descending order.
+
+Requirements:
+
+- Use server-side filtering and pagination.
+- Validate all query parameters.
+- Prevent SQL injection and unsafe dynamic sorting.
+- Apply organisation-level filtering to every query.
+- Respect role-based access.
+- Preserve filters when navigating between referral list and detail pages.
+- Display total records and pagination controls.
+- Provide loading, empty, and error states.
+- Avoid loading all referrals into frontend memory.
+
+Use appropriate database indexes for commonly used filters and sorting fields.
+
+## 4. Referral Detail Page
+
+Create a detailed referral page.
+
+Organise information into clear sections:
+
+### A. Referral Information
+- Referral reference
+- Current status
+- Urgency
+- Specialty
+- Referring practice
+- Referring doctor
+- Letter date
+- Received date
+- Booking deadline
+- Overdue or late-booking status
+
+### B. Patient Information
+- Patient name
+- Date of birth
+- MRN
+- Other existing patient information
+
+### C. Referral Letter
+- Display or preview the uploaded PDF.
+- Provide a secure download option.
+- Do not expose public object-storage URLs.
+- Ensure the backend checks organisation and user permissions before providing access.
+
+### D. Extracted Information
+Display extracted referral fields and their confidence scores.
+
+Where fields were manually corrected, distinguish the corrected values from the original extracted values where the existing data model supports this.
+
+### E. Triage Information
+Display:
+- Applied triage rule
+- Required acceptance count
+- Assigned eligible users
+- Acceptance and rejection decisions
+- Decision timestamps
+- Decision reasons
+- Current triage outcome
+
+**Security requirement:** Triage notes must only be accessible to Clinicians and Admins. They must never be returned to Coordinator API responses or exposed through frontend state, network payloads, or real-time events.
+
+### F. Referral History
+Display chronological workflow history, including:
+- Referral received
+- Referral submitted for triage
+- Clinician assignments
+- Acceptance decisions
+- Rejection or hold decisions
+- Reassignment
+- Booking
+- Rebooking
+- Seen status
+
+Use existing workflow history data from Phase 4. Do not create duplicate history records.
+
+## 5. Role-Based Dashboard Behaviour
+
+Implement the following role-specific behaviour.
+
+### Admin
+- View referrals belonging to their organisation.
+- Filter referrals by status, specialty, urgency, clinician, and date.
+- View referral details.
+- View triage notes.
+- Monitor overdue urgent referrals.
+- Access all relevant workflow history.
+- Reassign referrals awaiting triage using the existing Phase 4 functionality.
+
+### Clinician
+- View referrals assigned to them.
+- View their triage queue.
+- View referral details and triage notes.
+- See pending decisions.
+- See other eligible users' decisions where permitted by the existing workflow rules.
+- Receive real-time updates when relevant referral information changes.
+
+### Coordinator
+- View referrals they are authorised to access within their organisation.
+- Submit referrals using the existing Phase 3 and Phase 4 functionality.
+- Confirm patient matching where required.
+- Monitor referral status and booking progress.
+- Book referrals where permitted by existing Phase 4 permissions.
+- Never view triage notes or restricted clinical information.
+
+Do not weaken existing backend permissions to make frontend screens work.
+
+## 6. Real-Time Referral Updates
+
+Implement real-time updates using Socket.IO or the existing real-time architecture.
+
+The referral list and referral detail pages should update without requiring a browser refresh.
+
+Support relevant events such as:
+
+- Referral created
+- Referral status changed
+- Referral assigned
+- Referral reassigned
+- Triage decision submitted
+- Referral placed on hold
+- Referral rejected
+- Referral booked
+- Referral rebooked
+- Referral marked as seen
+- Referral updated
+
+Requirements:
+
+1. Authenticate every socket connection using the existing authentication mechanism.
+2. Determine the user's organisation and role from the authenticated server-side identity.
+3. Join users only to authorised organisation and referral rooms.
+4. Never trust organisation IDs or role information supplied by the client.
+5. Verify referral access before allowing users to subscribe to referral-specific updates.
+6. Emit events only after the corresponding database transaction successfully commits.
+7. Do not expose triage notes or other restricted fields in event payloads.
+8. Ensure Coordinators cannot receive restricted clinical information through socket events.
+9. Handle disconnects and reconnects correctly.
+10. Avoid duplicate event listeners and duplicate notifications.
+11. Invalidate or update relevant React Query cache entries when events arrive.
+12. Keep the UI consistent when multiple users modify the same referral.
+
+Use a consistent event payload structure and TypeScript event definitions shared by the relevant frontend and backend code.
+
+If Redis is already available, use the appropriate Socket.IO Redis adapter so real-time communication works across both API containers.
+
+Do not rely on in-memory socket rooms as the only cross-container mechanism.
+
+## 7. User Presence and Referral Viewing
+
+Implement user presence on referral detail pages.
+
+When a user opens a referral, other authorised users viewing that referral should be able to see who is currently viewing it.
+
+Display:
+- User name
+- User role
+- Presence indicator
+
+Requirements:
+
+- Register presence when a user opens a referral.
+- Remove presence when the user leaves the page or disconnects.
+- Handle browser refresh and unexpected disconnections.
+- Prevent stale presence records.
+- Scope presence to the organisation and referral.
+- Show only users who are authorised to access that referral.
+- Do not expose sensitive user information.
+
+Use Redis with an appropriate expiration or heartbeat mechanism if available.
+
+Presence is informational only. It must not prevent another authorised user from opening the referral.
+
+## 8. Optimistic Concurrency Control
+
+Implement concurrency protection to prevent one user from silently overwriting another user's changes.
+
+Use a version-based strategy.
+
+Add or reuse a referral version field, such as:
+
+`version: integer`
+
+Requirements:
+
+1. Every successful referral modification must increment its version.
+2. The frontend must retain the latest version received from the backend.
+3. Update requests must include the version the user last loaded.
+4. The backend must perform an atomic version check during updates.
+5. If the version has changed, reject the stale update.
+6. Return HTTP `409 Conflict`.
+7. Return a clear error code, such as `REFERRAL_VERSION_CONFLICT`.
+8. Provide a meaningful message explaining that another user has updated the referral.
+9. The frontend must show a clear notification and ask the user to reload the latest referral information.
+10. Do not silently overwrite changes or automatically retry a conflicting update using stale data.
+
+Example response:
+
+{
+  "success": false,
+  "code": "REFERRAL_VERSION_CONFLICT",
+  "message": "This referral has been updated by another user. Please reload the latest information before making further changes.",
+  "currentVersion": 5
+}
+
+Use an atomic database update or transaction to ensure two concurrent requests cannot both succeed with the same old version.
+
+Ensure all relevant mutation services use the same concurrency strategy, including booking, reassignment, and referral updates.
+
+Do not introduce concurrency checks that break existing Phase 4 workflow transactions.
+
+## 9. Frontend Design and User Experience
+
+Create a professional, clean, responsive B2B healthcare referral management interface.
+
+Design expectations:
+
+- Modern dashboard layout.
+- Consistent navigation and sidebar.
+- Clear page headings.
+- Search and filter controls.
+- Readable referral tables.
+- Consistent status and urgency indicators.
+- Clear overdue warnings.
+- Responsive layout for desktop and tablet.
+- Accessible labels and keyboard-friendly controls.
+- Confirmation dialogs for important actions.
+- Toast notifications for success and errors.
+- Loading skeletons where appropriate.
+- Empty states with helpful messages.
+- Error boundaries where appropriate.
+
+Use reusable components only where they genuinely improve maintainability.
+
+Keep the design consistent across Admin, Clinician, and Coordinator views.
+
+Do not add unnecessary animations or visual complexity.
+
+## 10. API Requirements
+
+Implement or update the required referral APIs.
+
+Suggested endpoints:
+
+GET /api/referrals
+- Filtering
+- Searching
+- Sorting
+- Pagination
+
+GET /api/referrals/:id
+- Referral details
+- Patient information
+- Referral history
+- Permission-appropriate triage information
+
+GET /api/referrals/:id/presence
+- Currently viewing authorised users
+
+GET /api/referrals/:id/document
+- Secure PDF access or download
+
+PATCH /api/referrals/:id
+- Update permitted referral information
+- Require expected version
+
+Use the existing Phase 3 and Phase 4 endpoints wherever they already provide the required functionality.
+
+Do not duplicate existing APIs just to follow the suggested endpoint names.
+
+All endpoints must:
+- Require authentication.
+- Enforce organisation isolation.
+- Enforce RBAC.
+- Validate request parameters.
+- Return consistent response structures.
+- Use appropriate HTTP status codes.
+- Avoid exposing internal errors or sensitive data.
+
+Update OpenAPI documentation for all new or modified endpoints.
+
+## 11. Database and Performance
+
+Inspect the current database schema before making changes.
+
+Add only the required migrations.
+
+Consider indexes for:
+- Organisation ID
+- Referral status
+- Specialty
+- Urgency
+- Received date
+- Booking deadline
+- Assigned clinician
+- Patient ID
+- Updated date
+
+Avoid adding redundant indexes.
+
+Requirements:
+- Use Sequelize migrations.
+- Preserve existing data.
+- Avoid destructive migrations.
+- Avoid N+1 queries.
+- Use efficient joins and selected attributes.
+- Keep pagination server-side.
+- Verify query performance with realistic data.
+- Ensure the dashboard can handle the 200,000-referral dataset planned for the assignment.
+
+Do not load large referral collections into memory.
+
+## 12. Testing Requirements
+
+Add backend and frontend tests.
+
+### Backend tests
+- Organisation A cannot access Organisation B referrals.
+- Coordinator cannot access triage notes.
+- Clinician sees only authorised referrals.
+- Admin can access permitted organisation referrals.
+- Referral filters return correct results.
+- Sorting and pagination work correctly.
+- Invalid sort fields are rejected.
+- Secure PDF access checks permissions.
+- Real-time events are emitted after successful transactions.
+- Real-time payloads never contain triage notes for Coordinators.
+- Unauthorised users cannot subscribe to referral rooms.
+- Presence is organisation-scoped.
+- Stale referral versions return HTTP 409.
+- Concurrent updates cannot silently overwrite each other.
+
+### Frontend tests
+- Dashboard renders correctly for each role.
+- Search and filters work.
+- Pagination works.
+- Referral details display correctly.
+- Triage notes are not rendered for Coordinators.
+- Real-time events update relevant views.
+- Presence updates correctly.
+- Version conflicts show a clear reload message.
+- Loading, empty, and error states work.
+
+Use the existing testing framework and conventions.
+
+## 13. Code Quality Requirements
+
+Apply these standards throughout Phase 5:
+
+- TypeScript strict mode.
+- Avoid `any`.
+- No `@ts-ignore`.
+- No unused variables, imports, functions, components, or files.
+- No unnecessary dependencies.
+- No duplicate functionality.
+- No dead code.
+- No unnecessary comments.
+- No lint-disable hacks.
+- Use meaningful variable, function, class, and file names.
+- Keep business logic in backend services.
+- Keep controllers focused on HTTP handling.
+- Keep frontend components maintainable.
+- Use proper validation and error handling.
+- Follow existing project architecture.
+
+Maintain ESLint and Prettier across the backend and frontend.
+
+Ensure these commands continue to work:
+
+- `npm run lint`
+- `npm run lint:fix`
+- `npm run format`
+- `npm run format:check`
+- `npm run typecheck`
+- `npm run build`
+- `npm run test`
+
+Use the actual package scripts already established in the project.
+
+## 14. Docker and Deployment
+
+Ensure Phase 5 works through the existing Docker Compose environment.
+
+Requirements:
+
+- Both API containers support real-time connections.
+- Configure Nginx correctly for WebSocket upgrade headers.
+- Ensure Socket.IO works through the common Nginx entry point.
+- Use Redis adapter across API containers where appropriate.
+- Do not expose internal service ports unnecessarily.
+- Ensure API health and readiness endpoints continue working.
+- Ensure frontend and backend configuration is environment-based.
+- Do not require Node.js installation on the host machine.
+
+Test the complete flow using Docker Compose.
+
+## 15. README and Documentation
+
+Update the README with:
+
+- Referral dashboard features.
+- Role-specific functionality.
+- Search and filtering.
+- Real-time architecture.
+- Socket.IO connection and event documentation.
+- User presence implementation.
+- Optimistic concurrency approach.
+- HTTP 409 conflict behaviour.
+- New environment variables.
+- Docker commands.
+- Testing commands.
+
+Document any limitations clearly.
+
+## 16. Phase 5 Completion Checklist
+
+Before declaring Phase 5 complete, verify:
+
+- [ ] Referral dashboard works for all three roles.
+- [ ] Referral search and filtering work.
+- [ ] Server-side sorting and pagination work.
+- [ ] Referral detail page displays required information.
+- [ ] PDF access is secure.
+- [ ] Triage notes remain restricted.
+- [ ] Referral history displays correctly.
+- [ ] Real-time updates work without refreshing.
+- [ ] Real-time updates work across both API containers.
+- [ ] User presence works correctly.
+- [ ] Presence is cleaned up after disconnects.
+- [ ] Concurrent modifications are detected.
+- [ ] Stale updates return HTTP 409.
+- [ ] Frontend displays a reload message on conflict.
+- [ ] Organisation isolation and RBAC tests pass.
+- [ ] ESLint passes.
+- [ ] Prettier checks pass.
+- [ ] TypeScript checks pass.
+- [ ] Frontend and backend builds pass.
+- [ ] Docker Compose starts successfully.
+- [ ] Existing Phase 1–4 functionality remains intact.
+
+## 17. Important Scope Restrictions
+
+This phase focuses on referral dashboard functionality, referral details, real-time updates, user presence, and concurrency.
+
+Do not implement the following full features yet:
+
+- Public API keys and external API access.
+- External webhooks and delivery retries.
+- Full email notification workflows.
+- Complete audit logging for all entities.
+- Reporting dashboards and asynchronous CSV exports.
+- Large-scale final seed-data and submission preparation.
+
+These will be addressed in Phase 6 and Phase 7.
+
+You may create clean integration points where needed, but do not prematurely implement later-phase functionality.
+
+## 18. Execution Instructions
+
+Work directly in the existing repository.
+
+Follow this sequence:
+
+1. Inspect the existing codebase and understand Phases 1–4.
+2. Identify missing backend APIs and frontend functionality.
+3. Propose a concise implementation plan.
+4. Implement the required database migrations.
+5. Implement backend APIs and permission checks.
+6. Implement real-time communication and presence.
+7. Implement optimistic concurrency.
+8. Build the React dashboard and referral detail pages.
+9. Add backend and frontend tests.
+10. Update OpenAPI and README.
+11. Run all quality checks.
+12. Test the full application using Docker Compose.
+
+Do not stop after creating a plan or basic UI.
+
+Implement the actual working functionality.
+
+Do not rewrite working Phase 1–4 functionality unnecessarily.
+
+If an existing architectural decision conflicts with this prompt, inspect the implementation and choose the safest approach that preserves the original assignment requirements.
+
+At completion, provide a concise report containing:
+- Features implemented.
+- Files and migrations added or changed.
+- APIs added or modified.
+- Real-time events implemented.
+- Tests added and their results.
+- Lint, format, typecheck, and build results.
+- Docker verification results.
+- Any incomplete items or known limitations.
+
+**The goal is a fully working, production-minded Phase 5 implementation—not just a visually complete dashboard.**

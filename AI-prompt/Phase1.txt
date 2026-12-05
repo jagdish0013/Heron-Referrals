@@ -1,0 +1,52 @@
+# PHASE 1 – HERON REFERRALS PROJECT FOUNDATION AND ARCHITECTURE
+
+Act as a Senior Full-Stack Software Architect and Engineer.
+
+Build a complete project foundation for a B2B referral management platform named **Heron Referrals**.
+
+## Project Identity
+
+- Project Name: Heron Referrals
+- Project Slug: heron-referrals
+- Backend Service: heron-referrals-api
+- Frontend Application: heron-referrals-web
+- Database Name: heron_referrals
+- Docker Compose Project Name: heron-referrals
+- API Technology: Node.js + TypeScript + Express.js
+- Frontend Technology: React + TypeScript + Vite
+- Database: PostgreSQL
+- ORM: Sequelize
+
+Use **Heron Referrals** consistently throughout:
+
+- Application title and browser title.
+- Frontend branding.
+- Backend application metadata.
+- Docker Compose service/container naming.
+- Database configuration.
+- README and technical documentation.
+- API metadata and OpenAPI documentation.
+
+Do not use any alternative project name or generic placeholder branding.
+
+## Project Objective
+
+Heron Referrals is a multi-tenant B2B referral management platform designed for specialist outpatient clinics.
+
+The application manages:
+- Patient records.
+- Referral letter uploads.
+- Automatic PDF text extraction.
+- Patient matching.
+- Configurable clinical triage rules.
+- Clinician decisions.
+- Appointment bookings.
+- Referral tracking.
+- Partner system integrations.
+- Reporting and audit history.
+
+Build the foundation to support all these features in subsequent development phases.
+
+Follow all mandatory technology, architecture, ESLint, Prettier, PostgreSQL, Docker and code-quality requirements defined in the remainder of this Phase 1 prompt.
+
+Do not implement future-phase business functionality yet.

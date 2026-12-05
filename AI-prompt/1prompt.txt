@@ -1,0 +1,6 @@
+Since this is a large project, I have divided the complete development process 
+into 7 phases, with a separate, detailed prompt for each phase.
+
+Additionally, Phase 8 will focus on fixing any issues, bugs, errors or 
+unexpected behaviour identified during actual runtime testing after completing 
+all 7 development phases.

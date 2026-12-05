@@ -1,0 +1,1059 @@
+# Phase 3: Patients, Referrals, PDF Processing & Patient Matching
+
+## Project: Heron Referrals
+
+You are continuing development of **Heron Referrals**, a multi-tenant B2B referral management platform for specialist outpatient clinics.
+
+Phase 1 and Phase 2 are completed.
+
+Your task is to implement Phase 3 by extending the existing repository.
+
+**Important:**
+- Do not recreate the project.
+- Do not overwrite or break Phase 1 or Phase 2 functionality.
+- Inspect the existing architecture before making changes.
+- Reuse existing authentication, RBAC, multi-tenancy, database configuration, Docker services, and coding standards.
+- Follow the existing feature-based project structure.
+
+## 1. Technology Stack
+
+Use the existing project stack:
+
+### Backend
+- Node.js
+- TypeScript
+- Express.js
+- PostgreSQL
+- Sequelize ORM
+- AWS SDK for S3-compatible object storage
+
+### Frontend
+- React
+- TypeScript
+- Vite
+- React Router
+- Axios
+- React Query
+
+### Infrastructure
+- Docker Compose
+- Nginx
+- PostgreSQL
+- MinIO or the existing S3-compatible storage
+- Redis and background worker if configured in Phase 1
+
+Do not introduce MySQL. PostgreSQL is the only database.
+
+For PDF processing, use a reliable local text-extraction library compatible with Node.js.
+
+Do not use external PDF-processing services, external APIs, AI APIs, OCR services, or API keys.
+
+---
+
+## 2. Mandatory Project-Wide Coding Standards
+
+Apply these standards to every file created or modified:
+
+- Follow existing ESLint and Prettier configurations.
+- Use strict TypeScript.
+- Do not add unnecessary comments.
+- Do not create unused variables, imports, functions, components, files, or dependencies.
+- Remove dead code.
+- Avoid `any` wherever possible.
+- Do not use `@ts-ignore` or disable lint rules to bypass errors.
+- Avoid duplicate logic and unnecessary abstractions.
+- Use meaningful names.
+- Keep controllers, services, repositories, routes, middleware, models, and validation schemas properly separated.
+- Keep business logic out of controllers and React components.
+- Validate all API inputs.
+- Use transactions where multiple database operations must succeed or fail together.
+- Handle errors consistently.
+- Never expose internal storage credentials or sensitive information.
+- Follow existing multi-tenant security rules.
+
+After implementation, run:
+
+1. ESLint
+2. Prettier format check
+3. TypeScript type checking
+4. Backend tests
+5. Frontend tests
+6. Production builds
+
+Fix all errors before declaring Phase 3 complete.
+
+---
+
+## 3. Patient Management
+
+Implement patient management for each organisation.
+
+### Patient Database Model
+
+Create a Patient model with:
+
+- UUID primary key
+- Organisation ID
+- Full name
+- Normalized full name
+- Date of birth
+- Medical record number (MRN)
+- Created by user ID
+- Updated by user ID
+- Created timestamp
+- Updated timestamp
+
+### Patient Rules
+
+1. Every patient belongs to exactly one organisation.
+2. MRN must be unique within an organisation when provided.
+3. The same MRN may exist in another organisation.
+4. The same person may have separate records in different organisations.
+5. Patient queries must always be organisation-scoped.
+6. Do not allow users to access another organisation's patient records.
+7. Normalize patient names for matching.
+8. Handle extra spaces, different capitalization, and surname-first names.
+9. Preserve the patient's correctly displayed full name separately from the normalized matching value.
+10. Do not expose patient information to unauthorised roles.
+
+### Patient APIs
+
+Implement:
+
+- GET `/api/v1/patients`
+- GET `/api/v1/patients/:id`
+- POST `/api/v1/patients`
+- PATCH `/api/v1/patients/:id`
+
+Requirements:
+
+- Authentication required.
+- Only ADMIN and COORDINATOR can manage patient records.
+- Support pagination.
+- Support searching by patient name and MRN.
+- Support filtering where appropriate.
+- Validate date of birth.
+- Validate MRN uniqueness within the organisation.
+- Prevent cross-organisation access.
+- Return consistent response structures.
+
+Do not implement patient deletion unless there is a clear requirement and a safe approach that preserves referral history.
+
+---
+
+## 4. Referral Management Foundation
+
+Implement the Referral model and referral intake functionality.
+
+### Referral Database Model
+
+Create a Referral model containing:
+
+- UUID primary key
+- Organisation ID
+- Patient ID (nullable until patient matching is confirmed)
+- Uploaded PDF object key
+- Original PDF filename
+- File size
+- MIME type
+- Received timestamp
+- Current workflow state
+- PDF processing status
+- Processing error message, if applicable
+- Extracted referral data
+- Created by user ID
+- Updated by user ID
+- Created timestamp
+- Updated timestamp
+
+Use appropriate database columns or related tables for structured extracted data.
+
+### Initial Workflow State
+
+A newly uploaded referral must have the state:
+
+`RECEIVED`
+
+Do not implement the complete referral workflow in this phase.
+
+The remaining workflow states and transitions will be implemented in Phase 4.
+
+### Referral Processing Status
+
+Keep PDF processing status separate from the referral workflow state.
+
+Implement suitable statuses such as:
+
+- PENDING
+- PROCESSING
+- COMPLETED
+- FAILED
+
+The frontend must show the processing status independently from the referral state.
+
+---
+
+## 5. PDF Upload
+
+Implement PDF upload for Coordinators and Admins.
+
+### Upload Requirements
+
+- Accept PDF files only.
+- Maximum file size: 10 MB.
+- Validate the actual file content, not only the filename or MIME type.
+- Reject unsupported or invalid files.
+- Generate safe unique object keys.
+- Do not use the original filename as the storage object key.
+- Store files in S3-compatible object storage using the AWS SDK.
+- Use MinIO locally through the existing Docker Compose setup.
+- Keep bucket names and storage configuration in environment variables.
+- Do not expose object storage credentials to the frontend.
+- Do not expose private object URLs unnecessarily.
+- Use authenticated access or short-lived signed URLs when displaying stored letters.
+
+### Important Received-Time Rule
+
+The referral's `receivedAt` must represent the time the upload was accepted by the application.
+
+Use a server-generated timestamp.
+
+Do not use:
+- PDF creation date
+- PDF modification date
+- Letter date
+- Client-provided timestamps
+
+The upload time is the official received time.
+
+### Upload API
+
+Implement:
+
+POST `/api/v1/referrals`
+
+The endpoint should:
+
+1. Authenticate the user.
+2. Verify ADMIN or COORDINATOR role.
+3. Determine the organisation from the authenticated context.
+4. Validate the uploaded PDF.
+5. Store the PDF in S3-compatible storage.
+6. Create a referral with state RECEIVED.
+7. Set processing status to PENDING.
+8. Set receivedAt using server time.
+9. Schedule PDF extraction.
+10. Return the referral ID and current processing status.
+
+Make the upload process safe against partial failures.
+
+For example, if database creation fails after object storage succeeds, clean up the orphaned object or provide a reliable recovery mechanism.
+
+Do not create duplicate referrals because of a retry of the same upload request. Use a suitable idempotency approach if appropriate.
+
+---
+
+## 6. Automatic PDF Text Extraction
+
+Implement local PDF text extraction.
+
+### Critical Restrictions
+
+- Extraction must run inside Docker Compose.
+- Do not call external services.
+- Do not use OpenAI, Gemini, Claude, or any external AI API.
+- Do not require API keys.
+- Do not implement OCR.
+- Scanned PDFs and photographs are out of scope.
+- Use local text extraction libraries.
+
+Use a background worker for PDF processing so uploads do not wait for extraction to finish.
+
+If Redis and a job queue already exist, reuse them.
+
+### Extraction Fields
+
+Extract the following information from the referral letter:
+
+| Field | Expected Data |
+|---|---|
+| Patient name | Full patient name |
+| Date of birth | Valid date |
+| MRN | Medical record number |
+| Referring practice | Practice name |
+| Referring doctor | Doctor name |
+| Letter date | Valid date |
+| Urgency | Routine, Soon, Urgent |
+| Specialty | Cardiology, Dermatology, Orthopaedics, Neurology, Gastroenterology, Other |
+
+Each extracted field must have:
+
+- Extracted value
+- Confidence score between 0 and 1
+- Extraction status or indication when missing
+
+Use a consistent, typed extraction result structure.
+
+Missing values must be represented explicitly. Do not invent missing patient information.
+
+### Extraction Variations
+
+Support common variations, including:
+
+**Patient name**
+- Patient: Ada Testwell
+- Name: Ada Testwell
+- TESTWELL, Ada
+- Extra spaces
+- Uppercase and lowercase differences
+
+**Date of birth**
+- Date of birth: 1958-03-14
+- DOB: 14/03/1958
+- Birth date: 14 Mar 1958
+
+**MRN**
+- MRN: HR-204811
+- Hospital no.: HR-204811
+- Hospital number: HR-204811
+- Medical record number: HR-204811
+
+**Urgency**
+- Urgency: Urgent
+- Priority: Urgent
+- Please see urgently
+- Routine
+- Soon
+
+**Referring information**
+- From: Dr Hannah Cole, Riverside Medical Practice
+- Referring doctor: Dr Hannah Cole
+- Practice: Riverside Medical Practice
+
+**Specialty**
+Recognise the supported specialties where possible:
+
+- Cardiology
+- Dermatology
+- Orthopaedics
+- Neurology
+- Gastroenterology
+- Other
+
+Use a maintainable rule-based extraction approach with clear matching patterns and controlled normalization.
+
+Do not claim that every possible PDF layout is supported.
+
+Document the supported extraction patterns and known limitations.
+
+---
+
+## 7. Confidence Scoring
+
+Every extracted field must have its own confidence score between 0 and 1.
+
+Example:
+
+- Patient name: 0.98
+- Date of birth: 0.95
+- MRN: 0.99
+- Referring practice: 0.90
+- Referring doctor: 0.85
+- Letter date: 0.98
+- Urgency: 0.90
+- Specialty: 0.70
+
+These values are illustrative only.
+
+Implement meaningful confidence scoring based on extraction evidence, such as:
+
+- Recognised field label.
+- Validated value format.
+- Clear field association.
+- Ambiguous or conflicting values.
+- Missing values.
+- Keyword-based inference.
+
+Do not assign 1.0 to every extracted field.
+
+Do not pretend confidence scores are statistically calibrated probabilities. They are extraction-confidence indicators.
+
+The frontend must display the confidence score for each field.
+
+Use clear visual indicators for high, medium, and low confidence.
+
+---
+
+## 8. Extraction Processing and Error Handling
+
+Implement reliable background processing.
+
+### Expected Flow
+
+1. Coordinator uploads PDF.
+2. Backend validates and stores PDF.
+3. Referral is created with RECEIVED state.
+4. Processing status becomes PENDING.
+5. A background job is queued.
+6. Worker retrieves the PDF from object storage.
+7. Worker extracts text locally.
+8. Worker identifies referral fields.
+9. Worker calculates confidence scores.
+10. Worker stores extracted values.
+11. Processing status becomes COMPLETED.
+12. If processing fails, status becomes FAILED with a useful error message.
+
+### Important
+
+- Handle invalid PDF files.
+- Handle PDFs with no extractable text.
+- Handle corrupted documents.
+- Handle missing fields.
+- Handle worker failures.
+- Avoid processing the same job multiple times unnecessarily.
+- Make jobs retry-safe.
+- Do not lose the original uploaded PDF.
+- Do not change the referral workflow state during extraction.
+- Do not silently discard extraction failures.
+
+Store useful error details for debugging without exposing sensitive information to the frontend.
+
+---
+
+## 9. Patient Matching
+
+After extraction, implement automatic patient matching.
+
+The system should suggest an existing patient record to the Coordinator.
+
+### Matching Priority
+
+**First priority: MRN matching**
+
+If an MRN is extracted:
+
+- Search for an existing patient with the same MRN.
+- Search only within the current organisation.
+- If found, suggest that patient.
+- If no matching MRN exists, do not automatically create or link a patient.
+
+**Second priority: Name + Date of Birth matching**
+
+If the letter has no MRN:
+
+- Normalize the extracted patient name.
+- Compare normalized names.
+- Compare date of birth.
+- Search within the current organisation.
+- Suggest an existing patient when both name and date of birth match.
+
+### Name Normalization
+
+Handle:
+
+- Uppercase and lowercase differences.
+- Leading and trailing spaces.
+- Multiple spaces.
+- Surname-first format.
+- Common punctuation differences.
+
+Examples:
+
+`Ada Testwell`
+
+`ADA TESTWELL`
+
+`TESTWELL, Ada`
+
+These should be considered equivalent where the normalization rules establish a clear match.
+
+Do not use approximate name similarity alone to automatically link patient records.
+
+### Matching Results
+
+Support these outcomes:
+
+- MATCH_FOUND
+- NO_MATCH_FOUND
+- MULTIPLE_MATCHES
+- MATCH_REQUIRES_CONFIRMATION
+
+The matching logic must be deterministic and testable.
+
+---
+
+## 10. Coordinator Patient Confirmation
+
+Patient matching must require Coordinator confirmation.
+
+After extraction and matching, show the suggested patient to the Coordinator.
+
+The Coordinator must be able to:
+
+1. Confirm the suggested existing patient.
+2. Reject the suggestion and search for another existing patient.
+3. Select another patient from the organisation.
+4. Create a new patient if no existing record is correct.
+
+### Patient Creation During Matching
+
+When creating a new patient:
+
+- Validate patient name.
+- Validate date of birth.
+- Validate MRN when provided.
+- Enforce MRN uniqueness within the organisation.
+- Associate the patient with the referral.
+- Perform relevant database operations in a transaction.
+
+### Important Data Integrity Rule
+
+An organisation must end up with exactly one record per person.
+
+Implement safeguards against duplicate patients.
+
+- Enforce MRN uniqueness within an organisation.
+- Use normalized name plus date of birth as the fallback matching key when MRN is absent.
+- Check for existing records before creating a patient.
+- Handle concurrent patient creation safely.
+- If multiple possible matches exist, require Coordinator selection.
+- Never automatically merge records based only on approximate similarity.
+
+The same person may exist separately in different organisations.
+
+### API Endpoints
+
+Implement suitable endpoints such as:
+
+- GET `/api/v1/referrals/:id/patient-match`
+- POST `/api/v1/referrals/:id/confirm-patient`
+- POST `/api/v1/referrals/:id/create-patient`
+- POST `/api/v1/referrals/:id/select-patient`
+
+All operations must enforce authentication, role permissions, and organisation isolation.
+
+Use clear request and response validation.
+
+After confirmation, associate the selected patient with the referral.
+
+---
+
+## 11. Review and Correct Extracted Values
+
+Coordinators must be able to review and correct extracted values before submitting referrals for triage in a later phase.
+
+Implement an endpoint such as:
+
+PATCH `/api/v1/referrals/:id/extracted-data`
+
+Requirements:
+
+- Only ADMIN and COORDINATOR can correct extracted values.
+- Validate all fields.
+- Validate date formats.
+- Validate urgency against supported values.
+- Validate specialty against supported values.
+- Preserve the original uploaded PDF.
+- Do not rerun extraction just because a Coordinator corrects a value.
+- Keep extraction confidence separate from manually corrected values.
+- Mark manually corrected fields appropriately.
+- Store the user who made the correction.
+- Do not silently overwrite a manually corrected field with a background retry.
+
+Keep extracted and manually corrected data distinguishable.
+
+The corrected data will be used in later referral workflow phases.
+
+---
+
+## 12. Referral APIs
+
+Implement the following APIs:
+
+- POST `/api/v1/referrals` — upload PDF and create referral.
+- GET `/api/v1/referrals` — list organisation referrals.
+- GET `/api/v1/referrals/:id` — retrieve referral details.
+- GET `/api/v1/referrals/:id/letter` — securely access the stored PDF.
+- GET `/api/v1/referrals/:id/processing-status` — retrieve processing status.
+- PATCH `/api/v1/referrals/:id/extracted-data` — correct extracted fields.
+- GET `/api/v1/referrals/:id/patient-match` — retrieve patient match suggestions.
+- POST `/api/v1/referrals/:id/confirm-patient` — confirm a suggested patient.
+- POST `/api/v1/referrals/:id/select-patient` — select an existing patient.
+- POST `/api/v1/referrals/:id/create-patient` — create and link a new patient.
+
+### Referral List
+
+Implement:
+
+- Pagination.
+- Search by patient name.
+- Filter by current referral state.
+- Filter by processing status.
+- Sort by received date.
+- Organisation-level isolation.
+
+Do not implement all advanced filtering requirements from the assignment in this phase. Those can be extended later.
+
+### Referral Detail
+
+Show:
+
+- Referral ID.
+- Current workflow state.
+- PDF filename.
+- Received timestamp.
+- Processing status.
+- Extracted referral values.
+- Confidence scores.
+- Manual corrections.
+- Patient match information.
+- Linked patient details.
+- Secure PDF viewing or download.
+
+Do not expose triage notes in Coordinator or partner-facing responses.
+
+Triage notes and clinician decisions will be implemented in later phases.
+
+---
+
+## 13. Frontend Implementation
+
+Create professional, responsive pages for the referral intake workflow.
+
+Use the existing Heron Referrals design system and shared components.
+
+### A. Patients Page
+
+Route:
+
+`/patients`
+
+Features:
+
+- Patient list.
+- Search by name.
+- Search by MRN.
+- Pagination.
+- Patient details.
+- Create patient form.
+- Edit patient form.
+- Loading states.
+- Empty states.
+- Error handling.
+
+Only ADMIN and COORDINATOR can access patient management.
+
+### B. Referrals Page
+
+Route:
+
+`/referrals`
+
+Features:
+
+- Referral list.
+- Upload referral button.
+- PDF filename.
+- Patient name when linked.
+- Received date.
+- Referral state.
+- Processing status.
+- Search and pagination.
+- View details action.
+
+### C. Upload Referral Page or Modal
+
+Features:
+
+- PDF file selection.
+- Drag-and-drop upload.
+- PDF-only validation.
+- 10 MB size limit.
+- Upload progress.
+- Success and failure messages.
+- Prevent accidental duplicate submissions.
+- Show the created referral ID.
+
+### D. Referral Details Page
+
+Route:
+
+`/referrals/:id`
+
+Sections:
+
+1. Referral overview.
+2. Uploaded PDF viewer or secure download.
+3. Extracted referral information.
+4. Confidence scores.
+5. Processing status.
+6. Manual correction form.
+7. Patient matching section.
+8. Patient confirmation or creation.
+
+### E. Patient Matching UI
+
+Clearly display:
+
+- Suggested existing patient.
+- Matching reason (MRN or name + DOB).
+- Match status.
+- Confirm patient action.
+- Search existing patients.
+- Create new patient action.
+
+Require an explicit Coordinator action before linking the patient.
+
+### UI Requirements
+
+- Use consistent spacing and typography.
+- Display useful validation messages.
+- Show loading and processing states.
+- Make low-confidence extraction values easy to identify.
+- Use confirmation dialogs for important actions.
+- Avoid unnecessary animations and excessive visual complexity.
+- Ensure responsive behaviour.
+- Do not create placeholder buttons that do nothing.
+
+---
+
+## 14. Security and Multi-Tenancy
+
+All patient and referral endpoints must use the authentication and tenant middleware created in Phase 2.
+
+Enforce:
+
+- Organisation isolation at the service/database level.
+- Role permissions on the backend.
+- PDF content validation.
+- File-size limits.
+- Safe object keys.
+- Secure object storage access.
+- Input validation.
+- Protection against path manipulation.
+- Protection against cross-organisation access.
+- Safe error handling.
+- No storage credentials in frontend code.
+- No sensitive patient information in application logs.
+
+Do not trust organisation IDs or user roles sent by the frontend.
+
+A Coordinator from Organisation A must never access patients, referrals, or PDF files belonging to Organisation B.
+
+---
+
+## 15. Database Migrations and Seed Data
+
+Create Sequelize migrations for:
+
+- Patients.
+- Referrals.
+- Extracted referral data or related extraction tables.
+- Any required processing metadata.
+
+Use UUID primary keys and appropriate foreign keys.
+
+Add useful indexes, including:
+
+- Organisation ID.
+- Patient ID.
+- MRN within organisation.
+- Normalized patient name and date of birth.
+- Referral state.
+- Received timestamp.
+- Processing status.
+
+Use database constraints wherever possible to protect data integrity.
+
+Update existing seeders without breaking Phase 1 or Phase 2 demo accounts.
+
+### Seed Data
+
+Create realistic fictional patient and referral records.
+
+Include:
+
+- Patients with MRNs.
+- Patients without MRNs.
+- Referrals in RECEIVED state.
+- Successfully processed referrals.
+- Pending processing examples where appropriate.
+- Different urgency values.
+- Different specialties.
+- Matching and non-matching patient scenarios.
+
+Use fictional patient data only.
+
+---
+
+## 16. PDF Test Samples
+
+Use the three sample PDF letters supplied with the assignment if they are available in the repository.
+
+Also create additional fictional text-based PDF samples to test variations.
+
+Include examples covering:
+
+1. Standard referral layout.
+2. DOB instead of Date of Birth.
+3. Hospital number instead of MRN.
+4. Surname-first patient name.
+5. Different date formats.
+6. Urgency expressed in sentence text.
+7. Missing MRN.
+8. Missing specialty.
+9. Missing patient fields.
+10. Conflicting or ambiguous values.
+11. Invalid PDF.
+12. PDF with no extractable text.
+13. PDF close to the 10 MB upload limit.
+
+Keep all test patient information fictional.
+
+Do not assume the three supplied samples cover every expected variation.
+
+---
+
+## 17. Testing Requirements
+
+Write meaningful automated tests.
+
+### Patient Tests
+
+- Create patient.
+- Retrieve patient.
+- Update patient.
+- Duplicate MRN rejected within an organisation.
+- Same MRN allowed in another organisation.
+- Patient search.
+- Invalid date of birth rejected.
+- Cross-organisation access denied.
+
+### PDF Upload Tests
+
+- Valid PDF upload succeeds.
+- Non-PDF file rejected.
+- File larger than 10 MB rejected.
+- Invalid PDF rejected.
+- Storage failure handled safely.
+- Referral is created with RECEIVED state.
+- Received timestamp is server-generated.
+- Upload is restricted to Admin and Coordinator.
+
+### PDF Extraction Tests
+
+- Standard referral fields extracted.
+- Alternative labels recognised.
+- Surname-first names handled.
+- Different date formats handled.
+- Urgency inferred from supported text patterns.
+- Missing values handled.
+- Confidence scores remain between 0 and 1.
+- Invalid or empty PDF handled.
+- Processing failures recorded.
+- Extraction jobs are safe to retry.
+
+### Patient Matching Tests
+
+- MRN matching.
+- Name and DOB matching when MRN is absent.
+- Name normalization.
+- Extra spaces handled.
+- Uppercase and lowercase handled.
+- Surname-first format handled.
+- No match found.
+- Multiple matches handled.
+- Coordinator confirmation required.
+- Duplicate patient creation prevented.
+- Cross-organisation patient matching prevented.
+
+### Security Tests
+
+- Unauthenticated access rejected.
+- Clinician cannot use Coordinator-only upload endpoints.
+- Coordinator cannot access another organisation's data.
+- Organisation ID manipulation cannot bypass tenant isolation.
+- Stored PDF cannot be accessed by another organisation.
+- Patient information is not leaked through errors or logs.
+
+### Frontend Tests
+
+- Patient list and search.
+- Referral list.
+- PDF upload validation.
+- Processing status display.
+- Extraction confidence display.
+- Manual correction.
+- Patient matching confirmation.
+- Role-based route access.
+
+---
+
+## 18. API Documentation
+
+Update the existing OpenAPI/Swagger documentation.
+
+Document:
+
+- Patient endpoints.
+- Referral endpoints.
+- PDF upload requirements.
+- File-size restrictions.
+- Processing statuses.
+- Extraction response structure.
+- Confidence score structure.
+- Patient matching endpoints.
+- Error responses.
+- Authentication and role requirements.
+
+Ensure documentation matches actual API behaviour.
+
+---
+
+## 19. Docker and Infrastructure
+
+Continue using the existing Docker Compose setup.
+
+Ensure:
+
+- PDF processing works inside Docker.
+- Background worker can access the same S3-compatible storage.
+- API containers can access the same PostgreSQL database.
+- Both API instances work behind Nginx.
+- Background processing does not rely on in-memory API state.
+- MinIO bucket setup is reliable.
+- Environment variables are correctly configured.
+- Migrations and seeders run through Docker.
+- Existing liveness and readiness checks remain functional.
+
+Do not break the Phase 1 and Phase 2 infrastructure.
+
+---
+
+## 20. Documentation Updates
+
+Update the existing README with:
+
+- Patient management functionality.
+- Referral upload process.
+- PDF storage architecture.
+- PDF extraction approach.
+- Supported extraction patterns.
+- Confidence scoring approach.
+- Patient matching rules.
+- Processing statuses.
+- API endpoints.
+- How to run PDF extraction tests.
+- How to run patient matching tests.
+- Known limitations.
+
+Include a clear statement that scanned PDFs and OCR are out of scope.
+
+Do not remove previous phase documentation.
+
+---
+
+## 21. Final Acceptance Criteria
+
+Phase 3 is complete only when:
+
+1. Patient management works.
+2. Patient records are organisation-scoped.
+3. MRN uniqueness is enforced within an organisation.
+4. Same people can exist separately across organisations.
+5. Coordinators and Admins can upload PDF referrals.
+6. Only valid PDFs up to 10 MB are accepted.
+7. Uploaded PDFs are stored in S3-compatible storage.
+8. Referral state is initially RECEIVED.
+9. Received time is generated by the server at upload acceptance.
+10. PDF extraction runs locally inside Docker.
+11. No external API or OCR service is used.
+12. All required referral fields are extracted where supported.
+13. Every extracted field has a confidence score between 0 and 1.
+14. Missing and ambiguous values are handled safely.
+15. Processing status is visible in the frontend.
+16. Processing failures are recorded.
+17. Patient matching uses MRN first.
+18. Name and DOB are used when MRN is unavailable.
+19. Patient name normalization works for the supported variations.
+20. Coordinator must explicitly confirm patient matching.
+21. Coordinator can create a new patient or select another existing patient.
+22. Manual corrections are stored separately from extraction confidence.
+23. Referral and patient APIs enforce RBAC and tenant isolation.
+24. Stored PDFs are securely accessible.
+25. Frontend pages and forms work.
+26. OpenAPI documentation is updated.
+27. Automated tests pass.
+28. ESLint passes.
+29. Prettier check passes.
+30. TypeScript type checking passes.
+31. Production builds succeed.
+32. Phase 1 and Phase 2 functionality remains working.
+
+---
+
+## 22. Scope Restrictions
+
+Do not implement these features in Phase 3:
+
+- Triage rules and rule evaluation.
+- Clinician triage decisions.
+- Accept, reject, or on-hold workflow actions.
+- Urgent booking deadline calculations.
+- Booking appointments.
+- Marking referrals as Seen.
+- Triage notes.
+- Webhooks.
+- Public partner API keys.
+- Email notifications.
+- Reports.
+- Advanced audit history.
+
+These belong to Phase 4 and later phases.
+
+The only referral workflow state that should be created in this phase is RECEIVED.
+
+Do not implement functionality ahead of the planned phases unless it is strictly necessary for the Phase 3 architecture.
+
+---
+
+## 23. Final Instructions to the AI Agent
+
+Before coding:
+
+1. Inspect the complete existing repository.
+2. Verify Phase 1 and Phase 2 are working.
+3. Review the existing database models and migrations.
+4. Review authentication and tenant middleware.
+5. Review Docker Compose and storage configuration.
+6. Check whether the supplied PDF samples are available.
+7. Prepare a short implementation plan.
+8. Identify required new dependencies before installing them.
+
+Then implement Phase 3 incrementally.
+
+After implementation:
+
+- Run database migrations.
+- Run seeders.
+- Run all automated tests.
+- Run ESLint.
+- Run Prettier check.
+- Run TypeScript type checking.
+- Run production builds.
+- Test the complete upload-to-extraction-to-patient-confirmation flow through the application.
+
+At completion, provide:
+
+1. Summary of implemented features.
+2. Database models and migrations created.
+3. API endpoints implemented.
+4. Frontend pages and components created.
+5. PDF extraction library and approach used.
+6. Supported extraction patterns and limitations.
+7. Patient matching logic.
+8. Test results.
+9. ESLint, Prettier, typecheck, and build results.
+10. Any incomplete requirements or known issues.
+
+**Do not claim Phase 3 is complete if any acceptance criterion is failing.**

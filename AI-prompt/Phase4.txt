@@ -1,0 +1,1241 @@
+# Phase 4: Referral Workflow, Triage Rules & Urgent Booking Deadlines
+
+## Project: Heron Referrals
+
+You are continuing development of Heron Referrals, a multi-tenant B2B referral management platform for specialist outpatient clinics.
+
+Phase 1, Phase 2, and Phase 3 are completed.
+
+Your task is to implement Phase 4 by extending the existing repository.
+
+### Important Instructions
+
+- Do not recreate the project.
+- Do not overwrite or break previous phases.
+- Inspect the existing repository before coding.
+- Reuse existing authentication, RBAC, multi-tenancy, patient management, referral management, PDF processing, and database architecture.
+- Follow the existing project structure and coding standards.
+- Use PostgreSQL, not MySQL.
+- Implement real functionality. Do not create placeholder APIs or buttons.
+
+---
+
+## 1. Technology Stack
+
+Use the existing technology stack.
+
+### Backend
+- Node.js
+- TypeScript
+- Express.js
+- PostgreSQL
+- Sequelize ORM
+- Redis and background workers if already configured
+
+### Frontend
+- React
+- TypeScript
+- Vite
+- React Router
+- Axios
+- React Query
+
+### Infrastructure
+- Docker Compose
+- Nginx
+- PostgreSQL
+- Redis
+- MinIO or existing S3-compatible storage
+- Mailpit if already configured
+
+Use existing dependencies wherever possible. Add new dependencies only when necessary.
+
+---
+
+## 2. Mandatory Project-Wide Coding Standards
+
+Apply these standards to every file created or modified:
+
+- Follow existing ESLint and Prettier configurations.
+- Use strict TypeScript.
+- Do not add unnecessary comments.
+- Do not create unused variables, imports, functions, components, files, or dependencies.
+- Remove dead code.
+- Avoid `any` wherever possible.
+- Do not use `@ts-ignore` or disable lint rules to bypass errors.
+- Avoid duplicate business logic.
+- Use meaningful naming.
+- Keep controllers, services, routes, middleware, database models, and validation schemas separated.
+- Keep business logic out of controllers and React components.
+- Validate all incoming data.
+- Use database transactions for operations requiring atomicity.
+- Enforce organisation-level data isolation.
+- Handle errors consistently.
+- Avoid unnecessary abstractions.
+
+After implementation, run:
+
+1. ESLint
+2. Prettier format check
+3. TypeScript type checking
+4. Backend tests
+5. Frontend tests
+6. Production builds
+
+Fix all errors before declaring Phase 4 complete.
+
+---
+
+## 3. Referral Workflow States
+
+Implement the complete referral workflow.
+
+The system must support exactly these states:
+
+1. RECEIVED
+2. AWAITING_TRIAGE
+3. ON_HOLD
+4. REJECTED
+5. TRIAGED
+6. BOOKED
+7. SEEN
+
+### State Definitions
+
+**RECEIVED**
+- Referral has been uploaded.
+- Coordinator reviews extracted information.
+- Patient must be linked.
+- Referral information must be checked and corrected where necessary.
+- Coordinator submits the referral for triage.
+
+**AWAITING_TRIAGE**
+- Referral has been submitted.
+- Triage rules have been evaluated.
+- Required clinicians or administrators must provide decisions.
+
+**ON_HOLD**
+- A Clinician or Admin needs additional information from the referring doctor.
+- A hold comment is mandatory.
+- Coordinator can update referral information.
+- Coordinator can resubmit the referral.
+- Triage rules must be evaluated again on resubmission.
+
+**REJECTED**
+- Referral has been rejected.
+- A rejection reason is mandatory.
+- This is a final state.
+- Rejected referrals cannot be resubmitted or reopened through normal workflow actions.
+
+**TRIAGED**
+- All required acceptances have been received.
+- Each acceptance must come from a different eligible user.
+- The referral is ready for booking.
+
+**BOOKED**
+- Coordinator has booked an appointment.
+- Appointment date and time must be stored.
+- A booked referral can be rebooked.
+- The booking history must be preserved.
+
+**SEEN**
+- Clinician, Admin, or authorised partner integration records that the patient attended.
+- Appointment reference is required.
+- This is a final state.
+
+### Important Workflow Rules
+
+- Only ADMIN and COORDINATOR can submit a RECEIVED referral for triage.
+- A referral must have a confirmed patient before submission.
+- A referral must have valid reviewed information before submission.
+- A user cannot triage a referral they submitted for triage.
+- Clinicians can only triage referrals assigned to them or otherwise eligible under the applied rule.
+- Admins can triage referrals when the applied rule requires Admin acceptance.
+- Coordinators cannot accept, reject, or put referrals on hold.
+- Only ADMIN and COORDINATOR can book appointments.
+- Only Clinicians and Admins can mark a referral as SEEN.
+- REJECTED and SEEN are final states.
+- Enforce valid state transitions on the backend.
+- Never trust a state value sent directly by the frontend.
+
+Create a centralised workflow transition service rather than allowing controllers to update referral states directly.
+
+---
+
+## 4. Referral Workflow Database Design
+
+Inspect the existing Referral model before changing it.
+
+Extend the existing model or create related models where necessary.
+
+### Referral Fields
+
+Ensure the referral supports:
+
+- Current state
+- Submitted by user ID
+- Submitted at timestamp
+- Applied triage rule ID
+- Triage priority
+- Required acceptance count
+- Current triage progress
+- On-hold reason/comment
+- Rejection reason
+- Booking status
+- Appointment date and time
+- Appointment reference
+- Booked by user ID
+- Booked at timestamp
+- Seen by user ID
+- Seen at timestamp
+- Created timestamp
+- Updated timestamp
+
+### Related Models
+
+Create appropriate related tables for:
+
+- Triage rules
+- Triage rule conditions
+- Triage decisions
+- Triage assignments or eligible approvers
+- Booking history
+- Workflow transition history
+
+Use UUID primary keys and organisation-scoped relationships.
+
+Do not store multiple decisions or booking events in a single unstructured JSON field when relational tables are more appropriate.
+
+---
+
+## 5. Configurable Triage Rules
+
+Implement a configurable triage rule engine.
+
+Admins must be able to create and manage rules through the application without code changes.
+
+### Rule Conditions
+
+Rules can evaluate the following referral fields:
+
+1. Urgency
+2. Specialty
+3. Referring practice
+4. Patient age in whole years on the submission date
+
+### Supported Operators
+
+Implement:
+
+- EQUALS
+- NOT_EQUALS
+- GREATER_THAN
+- LESS_THAN
+- IS_ONE_OF
+
+Validate that each operator is compatible with the field type.
+
+Examples:
+
+Urgency:
+- Urgency EQUALS Urgent
+- Urgency IS_ONE_OF [Soon, Urgent]
+
+Specialty:
+- Specialty EQUALS Cardiology
+- Specialty NOT_EQUALS Other
+
+Referring practice:
+- Referring practice EQUALS Riverside Medical Practice
+
+Patient age:
+- Patient age GREATER_THAN 60
+- Patient age LESS_THAN 18
+
+### Condition Combination
+
+Each rule must support:
+
+- AND
+- OR
+
+For AND, all conditions must match.
+
+For OR, at least one condition must match.
+
+### Patient Age Calculation
+
+Calculate age in whole years on the day the referral is submitted.
+
+Use the organisation's timezone.
+
+Do not calculate age using the current date when evaluating an already submitted referral.
+
+Store the submission timestamp and evaluated age or enough immutable information to reproduce the evaluation.
+
+Handle birthdays correctly.
+
+---
+
+## 6. Triage Rule Outcomes
+
+Each rule must have exactly one outcome.
+
+### Outcome A: Require Acceptances
+
+Support:
+
+- Required acceptance count: 1, 2, or 3.
+- Approver group:
+  - ALL_CLINICIANS
+  - ALL_ADMINS
+  - NAMED_USERS
+- Priority:
+  - LOW
+  - NORMAL
+  - HIGH
+  - URGENT
+
+For NAMED_USERS, allow Admins to select specific eligible users from their organisation.
+
+### Acceptance Rules
+
+- Every acceptance must come from a different user.
+- Only users belonging to the configured approver group can accept.
+- Users must be active.
+- Users must belong to the same organisation as the referral.
+- The referral becomes TRIAGED when the required number of valid acceptances has been reached.
+- Do not count duplicate acceptances.
+- Do not allow a user to accept a referral they submitted for triage.
+- A user cannot bypass eligibility by changing request parameters.
+
+For groups containing multiple users, make the eligible approvers visible to authorised users.
+
+Validate that the required acceptance count is achievable with the configured group.
+
+### Outcome B: Automatic Rejection
+
+Allow an Admin to configure:
+
+- Automatic rejection.
+- Mandatory rejection reason.
+
+When a matching rule has an automatic rejection outcome:
+
+- Referral moves directly to REJECTED.
+- Store the applied rule.
+- Store the rejection reason.
+- Store the timestamp.
+- Do not create unnecessary pending triage assignments.
+
+### Default Behaviour
+
+If no enabled rule matches:
+
+- Require one acceptance from any eligible Clinician.
+- Set priority to NORMAL.
+
+---
+
+## 7. Rule Ordering and Evaluation
+
+Rule order is critical.
+
+Implement the following evaluation behaviour:
+
+1. Retrieve enabled rules for the referral's organisation.
+2. Sort rules by their configured priority/order.
+3. Evaluate rules in that order.
+4. Stop at the first matching rule.
+5. Apply only that rule's outcome.
+6. If no rules match, apply the default rule.
+
+Do not evaluate every matching rule.
+
+Do not combine outcomes from multiple rules.
+
+### Rule Management
+
+Admins must be able to:
+
+- Create rules.
+- View rules.
+- Edit rules.
+- Enable rules.
+- Disable rules.
+- Delete rules.
+- Reorder rules.
+
+Ensure rule order is stable and consistent.
+
+Every referral submitted for triage must store which rule decided its triage.
+
+Store enough information to preserve the applied outcome even if the original rule is later edited or deleted.
+
+For example, snapshot the evaluated rule name, conditions, outcome, approver group, required count, and priority on the referral or in a related evaluation record.
+
+---
+
+## 8. Triage Rule APIs
+
+Implement:
+
+- GET `/api/v1/triage-rules`
+- GET `/api/v1/triage-rules/:id`
+- POST `/api/v1/triage-rules`
+- PATCH `/api/v1/triage-rules/:id`
+- DELETE `/api/v1/triage-rules/:id`
+- PATCH `/api/v1/triage-rules/reorder`
+- PATCH `/api/v1/triage-rules/:id/status`
+
+Only Admins can manage triage rules.
+
+Requirements:
+
+- Organisation-scoped queries.
+- Request validation.
+- Operator and field compatibility validation.
+- Outcome validation.
+- Approver group validation.
+- Named-user organisation validation.
+- Required acceptance count validation.
+- Stable ordering.
+- Safe deletion or archival where rules have already been applied to referrals.
+
+Do not allow changing an already applied referral outcome by editing a rule.
+
+---
+
+## 9. Referral Submission for Triage
+
+Implement:
+
+POST `/api/v1/referrals/:id/submit-for-triage`
+
+When a Coordinator or Admin submits a referral:
+
+1. Authenticate the user.
+2. Validate role and organisation.
+3. Retrieve the referral using organisation-scoped access.
+4. Ensure the referral is in RECEIVED or ON_HOLD.
+5. Ensure a patient is linked.
+6. Ensure required referral data has been reviewed and is valid.
+7. Record the submitting user.
+8. Record submission timestamp.
+9. Calculate patient age in organisation timezone.
+10. Evaluate the enabled triage rules.
+11. Store the applied rule and evaluation snapshot.
+12. Apply the matching outcome.
+13. If the outcome requires acceptances, create eligible triage assignments.
+14. If the outcome automatically rejects, move the referral to REJECTED with the configured reason.
+15. Return the resulting state and triage information.
+
+### Important
+
+The submitter must not be eligible to triage their own submission, even if they otherwise belong to the configured approver group.
+
+If the referral is resubmitted after ON_HOLD:
+
+- Re-evaluate rules from the beginning.
+- Use the latest reviewed referral values.
+- Create a new triage evaluation.
+- Preserve previous decisions and history.
+- Prevent stale assignments from the previous triage cycle from counting toward the new one.
+
+Use database transactions to keep submission and rule evaluation consistent.
+
+Prevent duplicate submissions caused by retries.
+
+---
+
+## 10. Clinician Triage Decisions
+
+Implement triage decisions for Clinicians and Admins.
+
+### Supported Decisions
+
+- ACCEPT
+- REJECT
+- ON_HOLD
+
+### Acceptance
+
+- User must be eligible.
+- User must not be the original submitter for the current triage cycle.
+- Each user can accept only once per triage cycle.
+- Count only valid acceptances.
+- When the required number is reached, move the referral to TRIAGED.
+
+### Rejection
+
+- A rejection reason is mandatory.
+- Move referral to REJECTED.
+- Rejection is final.
+
+### On Hold
+
+- A comment explaining the additional information needed is mandatory.
+- Move referral to ON_HOLD.
+- Preserve the current triage cycle and previous decisions in history.
+- Notify the Coordinator who submitted the referral in a later notification phase.
+
+### Triage Notes
+
+Clinicians and Admins must be able to add free-text triage notes explaining their clinical decisions.
+
+Security requirements:
+
+- Only Clinicians and Admins can access triage notes.
+- Coordinators must never receive triage note content.
+- Partner-facing APIs must never expose triage note content.
+- Notes must be hidden by default.
+- Notes must be fetched through a separately protected endpoint.
+- Do not include notes in general referral list or detail responses.
+- Do not return notes accidentally through generic Sequelize associations or serialization.
+
+Implement appropriate data separation and access control.
+
+Audit logging of triage-note access will be completed in the audit-history phase. Design the note access service so audit logging can be added without rewriting it.
+
+### APIs
+
+Implement suitable endpoints:
+
+- GET `/api/v1/referrals/:id/triage`
+- POST `/api/v1/referrals/:id/triage-decisions`
+- GET `/api/v1/referrals/:id/triage-notes`
+- POST `/api/v1/referrals/:id/triage-notes`
+
+Enforce eligibility and role checks on the backend.
+
+---
+
+## 11. Admin Triage Reassignment
+
+Admins must be able to reassign a waiting referral's triage to another eligible clinician or administrator.
+
+Implement:
+
+POST or PATCH `/api/v1/referrals/:id/triage-assignments`
+
+Requirements:
+
+- Only Admins can reassign.
+- Referral must be AWAITING_TRIAGE.
+- New assignee must belong to the same organisation.
+- New assignee must be active.
+- New assignee must be compatible with the applied triage rule.
+- Do not allow the submitter to be assigned to their own referral.
+- Preserve previous assignment history.
+- Prevent duplicate active assignments.
+- Do not reset already valid acceptances unless the rule or triage cycle requires it.
+- Record who performed the reassignment and when.
+
+The interface should clearly show current assignments and their status.
+
+---
+
+## 12. Urgent Booking Deadline Calculation
+
+Implement urgent referral deadline calculations.
+
+This is an important business requirement.
+
+### Business Hours
+
+Business hours are:
+
+- Monday to Friday.
+- 08:00 to 18:00.
+- Organisation timezone.
+
+Time outside these hours does not count.
+
+Public holidays are out of scope.
+
+### Default Deadline
+
+An Urgent referral has a default deadline of:
+
+48 business hours after receipt.
+
+The number of business hours must be configurable per organisation.
+
+Use the existing organisation settings model created in Phase 2.
+
+### Deadline Calculation Rules
+
+1. Only Urgent referrals require this deadline.
+2. Use the server-generated referral received timestamp.
+3. Convert calculations using the organisation's timezone.
+4. If received during business hours, counting starts at the received time.
+5. If received outside business hours, counting starts at the next business opening.
+6. Weekends do not count.
+7. Time before 08:00 and after 18:00 does not count.
+8. Support deadlines spanning multiple days and weekends.
+9. Handle timezone and daylight-saving transitions correctly.
+10. Do not use the browser's timezone for deadline calculations.
+
+### Example
+
+A referral received on Monday at 09:00 with a 48-business-hour deadline has a deadline of Friday at 17:00.
+
+A referral received on Saturday starts counting on Monday at 08:00.
+
+### Implementation
+
+Create a reusable business-hours calculation service.
+
+It should support:
+
+- Calculate deadline from received timestamp.
+- Calculate business hours elapsed.
+- Determine whether a deadline has passed.
+- Determine whether an urgent referral is overdue.
+- Recalculate deadlines when organisation settings change, according to a documented policy.
+
+Use a reliable timezone-aware date library if needed.
+
+Avoid duplicating deadline calculation logic in multiple services.
+
+---
+
+## 13. Urgent Deadline Storage and Status
+
+For each Urgent referral, store:
+
+- Deadline business hours applied.
+- Calculated deadline timestamp.
+- Deadline timezone.
+- Whether it is overdue.
+- Booking timestamp.
+- Appointment start timestamp.
+- Whether booking is late.
+- Whether the patient was seen by the deadline, where applicable.
+
+Do not calculate deadline based on the letter date.
+
+The deadline is based on the referral's received timestamp.
+
+### Overdue Behaviour
+
+An Urgent referral is overdue when:
+
+- Its deadline has passed.
+- It has not yet been booked.
+
+Once booked, it should no longer be shown as an unbooked overdue referral.
+
+Preserve whether the booking was late.
+
+Do not erase deadline history when an appointment is rebooked.
+
+---
+
+## 14. Appointment Booking
+
+Implement appointment booking for Coordinators and Admins.
+
+### Booking API
+
+POST `/api/v1/referrals/:id/book`
+
+### Requirements
+
+- Referral must be in TRIAGED or BOOKED state.
+- Only ADMIN and COORDINATOR can book.
+- Appointment date and time are mandatory.
+- Appointment timezone must be handled correctly.
+- Appointment reference can be stored where available.
+- Record booking user and timestamp.
+- Set referral state to BOOKED.
+- Support rebooking.
+- Preserve booking history.
+- Validate appointment date and time.
+- Calculate whether the appointment starts after the urgent deadline.
+- Mark late bookings clearly.
+
+### Booking History
+
+Create a related booking history model containing:
+
+- Referral ID.
+- Organisation ID.
+- Appointment date/time.
+- Appointment reference.
+- Booked by user ID.
+- Booking timestamp.
+- Whether the booking was late.
+- Previous appointment details when rebooked.
+
+Do not overwrite the original booking history when rebooking.
+
+### Booking Screen
+
+Display:
+
+- Patient name.
+- Referral ID.
+- Specialty.
+- Urgency.
+- Current referral state.
+- Urgent deadline, if applicable.
+- Appointment date/time input.
+- Late booking warning when applicable.
+- Previous booking history.
+
+A late booking is allowed. It must not be blocked simply because the deadline has passed.
+
+---
+
+## 15. Mark Referral as Seen
+
+Implement the SEEN transition.
+
+API:
+
+POST `/api/v1/referrals/:id/seen`
+
+Requirements:
+
+- Only Clinicians and Admins can mark a referral as Seen.
+- Referral must be BOOKED.
+- Appointment reference is mandatory.
+- Store seen timestamp.
+- Store the user who marked it as Seen.
+- Move the referral to SEEN.
+- This state is final.
+- Prevent duplicate or conflicting Seen operations.
+- Return a clear validation error if the referral is not BOOKED.
+
+Partner API support for this operation will be implemented in a later phase.
+
+---
+
+## 16. Referral Workflow History
+
+Create a workflow history mechanism.
+
+Record:
+
+- Referral ID.
+- Organisation ID.
+- Previous state.
+- New state.
+- Action type.
+- User who performed the action.
+- Timestamp.
+- Reason or comment when applicable.
+- Related triage cycle.
+- Related triage rule or booking where applicable.
+
+Track at least:
+
+- Submission for triage.
+- Automatic rejection.
+- Acceptance.
+- Rejection.
+- On hold.
+- Resubmission.
+- Triage completion.
+- Reassignment.
+- Booking.
+- Rebooking.
+- Marking as Seen.
+
+History must be organisation-scoped and immutable through normal application operations.
+
+Do not allow users to edit or delete workflow history through ordinary APIs.
+
+This is the referral workflow history, not the complete audit-history feature. Full audit coverage for patients, rules, API keys, and note access will be added in a later phase.
+
+---
+
+## 17. Frontend: Triage Rule Management
+
+Create an Admin-only page:
+
+`/admin/triage-rules`
+
+Features:
+
+- List rules.
+- Create rule.
+- Edit rule.
+- Enable/disable rule.
+- Delete rule.
+- Reorder rules.
+- Configure conditions.
+- Choose AND or OR.
+- Configure required acceptances.
+- Select approver group.
+- Select named users when applicable.
+- Configure priority.
+- Configure automatic rejection reason.
+
+### Rule Builder UI
+
+Build a dynamic form.
+
+An Admin should be able to:
+
+1. Add a condition.
+2. Select a field.
+3. Select an operator.
+4. Enter a value.
+5. Add more conditions.
+6. Select AND or OR.
+7. Configure an outcome.
+8. Save the rule.
+
+Use field-aware input controls.
+
+For example:
+- Urgency: dropdown.
+- Specialty: dropdown.
+- Referring practice: text input.
+- Patient age: numeric input.
+- IS_ONE_OF: multi-value selection.
+
+Show rule ordering clearly.
+
+Avoid implementing a complicated visual rule-builder library if a maintainable form can handle the requirement.
+
+---
+
+## 18. Frontend: Clinician Triage
+
+Create:
+
+`/triage`
+
+Show referrals awaiting action by the authenticated Clinician or Admin.
+
+Display:
+
+- Patient name.
+- Referral ID.
+- Specialty.
+- Urgency.
+- Priority.
+- Received date.
+- Triage submission date.
+- Deadline when applicable.
+- Required acceptance count.
+- Current acceptance progress.
+- Other eligible approvers and their decision status.
+
+### Referral Triage Detail
+
+Create a triage detail view with:
+
+- Referral information.
+- Patient information.
+- Secure PDF letter access.
+- Extracted and corrected values.
+- Applied rule details.
+- Required approvers.
+- Previous decisions.
+- Triage notes section.
+- Accept action.
+- Reject action.
+- On-hold action.
+
+Use confirmation dialogs for reject and on-hold actions.
+
+Require reasons or comments where specified.
+
+Do not show triage notes to Coordinators.
+
+---
+
+## 19. Frontend: Coordinator Workflow
+
+Extend the referral pages.
+
+### Received Referrals
+
+Show:
+
+- Referral details.
+- Patient matching status.
+- Processing status.
+- Reviewed extracted values.
+- Submit for triage action.
+
+Disable submission until required validation passes.
+
+### On-Hold Referrals
+
+Show:
+
+- On-hold comment.
+- Information requested.
+- Referral details.
+- Update fields action.
+- Resubmit action.
+
+Resubmission must trigger fresh triage rule evaluation.
+
+### Triaged Referrals
+
+Show:
+
+- Required acceptance count.
+- Completed acceptance count.
+- Applied rule.
+- Triage priority.
+- Ready-to-book status.
+
+### Booking
+
+Show:
+
+- Appointment booking form.
+- Urgent deadline.
+- Late booking warning.
+- Previous booking history.
+- Rebooking action.
+
+---
+
+## 20. Role-Based Navigation and Permissions
+
+Extend the existing RBAC system.
+
+### Admin
+
+Can:
+- Access all Coordinator features.
+- Manage triage rules.
+- View referrals across the organisation.
+- Reassign triage.
+- Triage when required by a rule.
+- Access triage notes.
+- Book appointments.
+- View workflow history.
+
+### Clinician
+
+Can:
+- View referrals awaiting their triage.
+- View referrals they have already triaged.
+- Accept eligible referrals.
+- Reject referrals with a reason.
+- Put referrals on hold with a comment.
+- Write and read triage notes.
+- Mark booked referrals as Seen.
+
+### Coordinator
+
+Can:
+- View all referrals in their organisation.
+- Submit referrals for triage.
+- Update On-Hold referrals.
+- Resubmit On-Hold referrals.
+- Book appointments.
+- Rebook appointments.
+- View workflow history.
+
+Coordinator restrictions:
+- Cannot triage referrals.
+- Cannot read triage notes.
+- Cannot manage triage rules.
+- Cannot reassign clinicians.
+- Cannot mark referrals as Seen.
+
+Enforce every permission in the backend.
+
+Frontend route protection and hidden buttons are not security.
+
+---
+
+## 21. Notifications and Background Processing
+
+Prepare integration points for notifications.
+
+The full email notification implementation can be completed in the notifications phase.
+
+For now, ensure the workflow service can emit clear domain events or enqueue notification jobs for:
+
+- Referral submitted for triage.
+- Referral assigned to a Clinician.
+- Referral rejected.
+- Referral put on hold.
+- Urgent referral deadline passed.
+
+Do not send duplicate emails or implement multiple competing notification mechanisms.
+
+If the project already has an event or job architecture, extend it rather than creating a new one.
+
+---
+
+## 22. Testing Requirements
+
+Write meaningful automated tests.
+
+### Workflow Tests
+
+- RECEIVED to AWAITING_TRIAGE.
+- AWAITING_TRIAGE to TRIAGED.
+- AWAITING_TRIAGE to ON_HOLD.
+- AWAITING_TRIAGE to REJECTED.
+- ON_HOLD to AWAITING_TRIAGE.
+- TRIAGED to BOOKED.
+- BOOKED to BOOKED through rebooking.
+- BOOKED to SEEN.
+- REJECTED cannot be reopened.
+- SEEN cannot be reopened.
+- Invalid state transitions are rejected.
+
+### Triage Rule Tests
+
+- Equals operator.
+- Not equals operator.
+- Greater than operator.
+- Less than operator.
+- Is one of operator.
+- AND conditions.
+- OR conditions.
+- First matching rule wins.
+- Disabled rules are ignored.
+- Rule ordering works.
+- Default rule applies when no rule matches.
+- Automatic rejection works.
+- Required acceptance count works.
+- All Clinicians group works.
+- All Admins group works.
+- Named users group works.
+- Duplicate acceptance rejected.
+- Different users required for multiple acceptances.
+- Submitter cannot triage own referral.
+- Inactive users cannot accept.
+- Cross-organisation approvers rejected.
+- Rule edits do not alter previous evaluations.
+
+### Age Calculation Tests
+
+- Age calculated in organisation timezone.
+- Birthday boundary handled correctly.
+- Whole-year age calculation.
+- Submission date preserved.
+- Different timezone boundaries handled correctly.
+
+### Urgent Deadline Tests
+
+- Monday 09:00 receipt with 48 business hours produces Friday 17:00.
+- Saturday receipt starts Monday 08:00.
+- Sunday receipt starts Monday 08:00.
+- Before-opening receipt starts at 08:00.
+- After-closing receipt starts next business opening.
+- Business hours exclude weekends.
+- Custom organisation deadline works.
+- Timezone differences handled correctly.
+- Daylight-saving transitions handled correctly.
+- Overdue status calculated correctly.
+- Late appointment booking is allowed and marked.
+- Rebooking preserves previous booking history.
+
+### Security Tests
+
+- Coordinator cannot submit another organisation's referral.
+- Clinician cannot access an ineligible referral.
+- Submitter cannot triage their own referral.
+- Coordinator cannot read triage notes.
+- Partner-facing/general referral responses do not contain triage notes.
+- Only Admin can manage rules.
+- Only Admin can reassign triage.
+- Cross-organisation access is denied.
+- Frontend-supplied roles cannot bypass backend permissions.
+
+### Frontend Tests
+
+- Rule creation and editing.
+- Rule reordering.
+- Condition validation.
+- Triage decision actions.
+- On-hold resubmission.
+- Booking and rebooking.
+- Late booking warning.
+- Role-based navigation.
+- Triage notes visibility.
+- Workflow history display.
+
+---
+
+## 23. API Documentation
+
+Update the existing OpenAPI/Swagger documentation.
+
+Document:
+
+- Workflow states.
+- Valid transitions.
+- Triage rule management.
+- Triage submission.
+- Triage decisions.
+- Triage assignments.
+- Triage notes.
+- Booking.
+- Rebooking.
+- Marking Seen.
+- Deadline fields.
+- Validation errors.
+- Role requirements.
+
+Ensure the documentation matches actual API behaviour.
+
+---
+
+## 24. Docker and Infrastructure
+
+Continue using the existing Docker Compose setup.
+
+Ensure:
+
+- Both API instances support the new workflow APIs.
+- Triage rule evaluation does not depend on in-memory state.
+- Database transactions work across API instances.
+- Background jobs are safe across multiple workers.
+- Deadline calculations are consistent across containers.
+- All time values are stored and compared consistently.
+- Migrations run reliably.
+- Existing health checks remain functional.
+
+Do not break any previous phase functionality.
+
+---
+
+## 25. Documentation Updates
+
+Update README with:
+
+- Workflow state definitions.
+- Allowed state transitions.
+- Role permissions.
+- Triage rule configuration.
+- Rule evaluation order.
+- Default triage behaviour.
+- Acceptance requirements.
+- Patient age calculation.
+- Business-hour deadline rules.
+- Booking and rebooking behaviour.
+- Triage note access restrictions.
+- New API endpoints.
+- How to run Phase 4 tests.
+
+Include the limitation that public holidays are out of scope for business-hour calculations.
+
+Do not remove previous phase documentation.
+
+---
+
+## 26. Final Acceptance Criteria
+
+Phase 4 is complete only when:
+
+1. All seven referral workflow states are implemented.
+2. Valid state transitions are enforced on the backend.
+3. Invalid transitions are rejected.
+4. Coordinators can submit eligible referrals for triage.
+5. Patient linking is required before submission.
+6. Triage rules can be configured by Admins.
+7. All required condition fields and operators work.
+8. AND and OR condition combinations work.
+9. Patient age is calculated in whole years using organisation timezone on submission day.
+10. Rules are evaluated in configured order.
+11. First matching enabled rule wins.
+12. Default one Clinician acceptance at Normal priority works.
+13. Automatic rejection works.
+14. Required acceptance counts from 1 to 3 work.
+15. All Clinicians, all Admins, and named users groups work.
+16. Different users are required for multiple acceptances.
+17. Submitters cannot triage their own submissions.
+18. Admin reassignment works.
+19. On-hold comments and rejection reasons are mandatory.
+20. On-hold resubmission reevaluates the rules.
+21. Clinicians and Admins can write triage notes.
+22. Coordinators and partner-facing responses never expose triage notes.
+23. Urgent deadlines use organisation business hours.
+24. Default 48-business-hour deadline works.
+25. Overdue referrals are identified correctly.
+26. Late bookings are allowed and marked.
+27. Booking and rebooking history is preserved.
+28. Booked referrals can be marked Seen by Clinicians and Admins.
+29. Rejected and Seen are final.
+30. Workflow history is preserved.
+31. Frontend pages and actions work.
+32. Backend permissions and tenant isolation are enforced.
+33. OpenAPI documentation is updated.
+34. Automated tests pass.
+35. ESLint passes.
+36. Prettier check passes.
+37. TypeScript type checking passes.
+38. Production builds succeed.
+39. Phase 1, Phase 2, and Phase 3 functionality remains working.
+
+---
+
+## 27. Scope Restrictions
+
+Do not implement the following complete features in Phase 4:
+
+- Public partner API keys and external referral API.
+- Webhook registration and delivery.
+- Full email notification delivery.
+- Complete audit-history system for patients, triage rules, API keys, and all entity changes.
+- Referral live updates and presence tracking.
+- Advanced reporting.
+- Asynchronous CSV exports.
+
+These belong to later phases.
+
+However, implement the workflow history and the domain-event integration points required by this phase.
+
+---
+
+## 28. Final Instructions to the AI Agent
+
+Before coding:
+
+1. Inspect the existing repository.
+2. Verify Phase 1, Phase 2, and Phase 3 functionality.
+3. Review existing Referral and Patient models.
+4. Review organisation timezone configuration.
+5. Review authentication and RBAC.
+6. Review existing background worker and event architecture.
+7. Prepare a short implementation plan.
+8. Identify required database migrations and dependencies.
+
+Then implement Phase 4 incrementally.
+
+After implementation:
+
+- Run all database migrations.
+- Run seeders.
+- Test workflow transitions.
+- Test rule evaluation.
+- Test urgent deadline calculations.
+- Test booking and rebooking.
+- Test triage-note permissions.
+- Test all role permissions.
+- Run the complete automated test suite.
+- Run ESLint.
+- Run Prettier check.
+- Run TypeScript type checking.
+- Run production builds.
+
+At completion, provide:
+
+1. Summary of implemented functionality.
+2. Database models and migrations.
+3. APIs implemented.
+4. Workflow transition rules.
+5. Triage rule engine explanation.
+6. Deadline calculation implementation.
+7. Frontend pages and components.
+8. Test results.
+9. ESLint, Prettier, typecheck, and build results.
+10. Known limitations and incomplete requirements.
+
+**Do not claim Phase 4 is complete if any acceptance criterion is failing.**

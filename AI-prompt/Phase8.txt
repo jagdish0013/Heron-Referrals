@@ -1,0 +1,686 @@
+# Phase 8: Professional Codebase Cleanup, Human-Readable Refactoring and Data Standardisation
+
+You are working on **Heron Referrals**, a multi-tenant B2B referral management platform.
+
+Phases 1–7 are complete.
+
+Now perform a professional codebase cleanup and refactoring pass across the entire repository.
+
+The goal is to make this project clean, maintainable, consistent, and easy for another experienced developer to understand.
+
+The code should follow the standards of a well-maintained, professionally developed software project.
+
+Do not simply rename files or reformat everything. Review the actual implementation, identify unnecessary code, simplify where appropriate, and improve consistency without breaking existing functionality.
+
+IMPORTANT:
+- Do not rewrite the complete application.
+- Do not remove working business functionality.
+- Do not introduce unnecessary dependencies.
+- Do not create abstractions without a real purpose.
+- Do not change architecture just for the sake of changing it.
+- Do not fabricate development history or attempt to misrepresent authorship.
+- Prioritise readable, straightforward, maintainable code.
+
+# 1. Full Repository Audit
+
+Inspect the complete repository, including:
+
+- Backend.
+- Frontend.
+- Database models.
+- Migrations.
+- Seeders.
+- Controllers.
+- Services.
+- Middleware.
+- Routes.
+- Background workers.
+- WebSocket implementation.
+- Utility functions.
+- Hooks.
+- React components.
+- Types and interfaces.
+- Tests.
+- Docker configuration.
+- Documentation.
+- Environment configuration.
+
+Create a temporary audit checklist and identify:
+
+- Unused files.
+- Unused components.
+- Unused functions.
+- Unused imports.
+- Unused variables.
+- Duplicate implementations.
+- Unnecessary dependencies.
+- Unnecessary abstractions.
+- Overly complicated functions.
+- Repeated validation logic.
+- Repeated database queries.
+- Dead code.
+- Debugging code.
+- Temporary files.
+- Incorrect naming.
+- Inconsistent project structure.
+
+Do not delete files merely because they are not directly imported. Check whether they are used through dynamic imports, Sequelize model registration, migrations, scripts, Docker, configuration, testing, or runtime discovery.
+
+# 2. Remove Unwanted and Unused Files
+
+Remove files that genuinely have no purpose in the final application.
+
+Check for:
+
+- Unused React components.
+- Unused hooks.
+- Unused service files.
+- Unused utility files.
+- Duplicate type definitions.
+- Duplicate API clients.
+- Unused CSS and styling files.
+- Empty directories.
+- Temporary scripts.
+- Test output files.
+- Debugging files.
+- Unused sample data.
+- Obsolete configuration files.
+- Unused package dependencies.
+- Unnecessary generated artifacts.
+
+Check both frontend and backend dependency usage.
+
+Requirements:
+- Do not remove required migrations.
+- Do not remove required seeders.
+- Do not remove Docker files.
+- Do not remove required configuration.
+- Do not remove tests that verify assignment requirements.
+- Do not remove OpenAPI specifications.
+- Do not remove required documentation.
+- Do not remove runtime-loaded files.
+
+After cleanup, verify all imports, scripts, builds, and Docker services.
+
+# 3. Human-Readable Code Refactoring
+
+Review the existing implementation as an experienced developer would review a professional codebase.
+
+Focus on simplicity and clarity.
+
+## Naming
+
+Use meaningful names for:
+
+- Variables.
+- Functions.
+- Classes.
+- Interfaces.
+- Types.
+- Database models.
+- API request and response types.
+- React components.
+- Custom hooks.
+- Services.
+- Constants.
+
+Avoid unnecessary names such as:
+
+- data1
+- tempData
+- result1
+- helperFunction
+- commonUtil
+- handleEverything
+- processAllData
+
+Prefer names that describe the actual business purpose.
+
+Do not rename established names unnecessarily if they are already clear.
+
+## Function Design
+
+Review long or complicated functions.
+
+Requirements:
+- Each function should have a clear responsibility.
+- Avoid deeply nested conditions.
+- Avoid unnecessary callbacks.
+- Avoid excessive parameters.
+- Avoid unnecessary wrapper functions.
+- Avoid repeated logic.
+- Use early returns where they improve readability.
+- Keep error handling understandable.
+- Keep business rules easy to locate.
+
+Do not split every small operation into a separate function.
+
+Use abstractions only when they make the code easier to understand or maintain.
+
+## Comments
+
+Keep comments minimal.
+
+- Remove comments that repeat the code.
+- Remove unnecessary comments explaining obvious operations.
+- Remove AI-style introductory comments.
+- Remove TODO comments that are no longer relevant.
+- Keep comments for genuinely complex business rules.
+- Document important security decisions and non-obvious behaviour.
+
+Do not add comments simply to make code look more professional.
+
+## Code Style
+
+Maintain:
+- TypeScript strict mode.
+- ESLint.
+- Prettier.
+- Consistent imports.
+- Consistent naming.
+- Consistent error handling.
+- Consistent API responses.
+- Consistent database access patterns.
+
+Avoid:
+- `any`.
+- `@ts-ignore`.
+- Unnecessary type assertions.
+- Lint-disable hacks.
+- Unnecessary generic abstractions.
+- Duplicate functionality.
+- Unused exports.
+- Dead code.
+
+# 4. Email Address Standardisation
+
+Review every email address used in the application.
+
+This includes:
+- Seed users.
+- Demo users.
+- Test fixtures.
+- Example API requests.
+- README documentation.
+- Development configuration.
+- Local sample data.
+
+For demo and seed accounts, use valid email address formats with the `@yopmail.com` domain.
+
+Use these demo accounts consistently:
+
+Organisation A:
+
+- admin.heron.a@yopmail.com
+- clinician.heron.a@yopmail.com
+- coordinator.heron.a@yopmail.com
+
+Organisation B:
+
+- admin.heron.b@yopmail.com
+- clinician.heron.b@yopmail.com
+- coordinator.heron.b@yopmail.com
+
+Requirements:
+1. Update seeders and relevant test fixtures.
+2. Update README demo credentials.
+3. Ensure all demo accounts can log in.
+4. Keep passwords separate from email addresses.
+5. Use valid email validation.
+6. Ensure email notifications use the correct recipient addresses.
+7. Ensure the organisation relationship remains correct.
+8. Do not use fake email formats such as `admin`, `admin@local`, or `admin@example`.
+9. Do not hardcode demo email addresses inside production business logic.
+
+Use configuration or seed data where appropriate.
+
+IMPORTANT:
+Yopmail is a disposable email service. These addresses are intended for development and demonstration, not production communication.
+
+Do not change the email address of real users automatically. Apply this standardisation to development seed data, test data, and documented demo accounts.
+
+# 5. UUID to Sequential Integer ID Migration
+
+Review the entire application and standardise internal database identifiers.
+
+Currently, the project uses UUID identifiers in several places.
+
+I want normal sequential numeric identifiers wherever appropriate:
+
+1
+2
+3
+4
+5
+
+Use PostgreSQL `BIGINT` identity columns or an equivalent Sequelize-compatible auto-increment strategy.
+
+Do not use random UUIDs as the default internal primary key for newly created business records after this migration.
+
+## 5.1 Models to Review
+
+Inspect all models, including:
+
+- Organisations.
+- Users.
+- Patients.
+- Referrals.
+- Triage rules.
+- Triage conditions.
+- Triage assignments.
+- Triage decisions.
+- Workflow history.
+- Booking history.
+- API keys.
+- Webhook subscriptions.
+- Webhook events.
+- Webhook deliveries.
+- Email notifications.
+- Audit logs.
+- Export jobs.
+- Any other relational models.
+
+For applicable tables, use sequential integer primary keys and matching integer foreign keys.
+
+Example:
+
+Organisation:
+
+| id | name |
+|---|---|
+| 1 | Organisation A |
+| 2 | Organisation B |
+
+Users:
+
+| id | organisationId | email |
+|---|---|---|
+| 1 | 1 | admin.heron.a@yopmail.com |
+| 2 | 1 | clinician.heron.a@yopmail.com |
+| 3 | 1 | coordinator.heron.a@yopmail.com |
+| 4 | 2 | admin.heron.b@yopmail.com |
+
+Referrals:
+
+| id | organisationId | patientId | status |
+|---|---|---|---|
+| 1 | 1 | 1 | RECEIVED |
+| 2 | 1 | 2 | BOOKED |
+| 3 | 2 | 3 | AWAITING_TRIAGE |
+
+These are examples of the desired ID format.
+
+## 5.2 Database Migration Safety
+
+Do not simply change Sequelize model definitions from UUID to INTEGER.
+
+Inspect:
+- Existing primary keys.
+- Existing foreign keys.
+- Unique constraints.
+- Indexes.
+- Join tables.
+- References in JSONB columns.
+- Seed data.
+- API response contracts.
+- Background job payloads.
+- WebSocket event payloads.
+- Audit references.
+- Export references.
+
+Create safe migrations that preserve existing records and relationships.
+
+If existing data contains UUID IDs, migrate the records using a reliable old-ID-to-new-ID mapping.
+
+Requirements:
+- Preserve all existing relationships.
+- Preserve organisation isolation.
+- Preserve referral history.
+- Preserve audit history.
+- Preserve API key ownership.
+- Preserve webhook ownership.
+- Preserve export ownership.
+- Update all foreign keys correctly.
+- Update relevant indexes and constraints.
+- Avoid orphan records.
+- Avoid accidental data deletion.
+
+If a safe migration is too risky for the current database, prepare a documented clean-database migration strategy and verify it against the existing seed and reset process.
+
+Do not silently destroy existing data.
+
+## 5.3 Update Application Code
+
+Update all related code:
+
+- Sequelize model definitions.
+- TypeScript interfaces.
+- DTOs.
+- API request validation.
+- API response types.
+- Service methods.
+- Controller parameters.
+- Route parameter validation.
+- React types.
+- React Query cache keys.
+- Frontend route parameters.
+- WebSocket event types.
+- Background worker payloads.
+- Seeders.
+- Test fixtures.
+- OpenAPI schemas.
+- README examples.
+
+IDs must be handled consistently throughout the complete application.
+
+Use numeric types where appropriate.
+
+Do not convert numeric IDs to strings unnecessarily for internal business logic.
+
+## 5.4 ID Security
+
+Sequential IDs are acceptable for internal database records, but they must never act as an authorisation mechanism.
+
+Every request must still verify:
+
+- Authenticated user.
+- Organisation ownership.
+- Role permissions.
+- Resource access.
+
+A user from Organisation A must not be able to access Organisation B's referral by changing an ID from `1` to `2`.
+
+Keep external references, idempotency keys, API keys, webhook delivery IDs, and cryptographic secrets separate from internal sequential database IDs where their security or uniqueness requirements justify it.
+
+Do not expose sensitive internal data simply because the IDs are numeric.
+
+# 6. Consistent API Design
+
+Review all API endpoints.
+
+Use consistent naming and response structures.
+
+Requirements:
+- Consistent HTTP methods.
+- Consistent status codes.
+- Consistent validation errors.
+- Consistent pagination.
+- Consistent error handling.
+- Consistent authentication middleware.
+- Consistent RBAC middleware.
+- Consistent organisation scoping.
+
+Do not create duplicate endpoints.
+
+Avoid returning unnecessary database columns.
+
+Use explicit response DTOs instead of returning complete Sequelize model instances.
+
+Ensure internal fields are not exposed accidentally.
+
+Keep public API responses separate from internal application responses.
+
+# 7. Database Code Quality
+
+Review Sequelize models, migrations, and queries.
+
+Requirements:
+- Use clear model names.
+- Use consistent field names.
+- Use correct foreign-key types.
+- Use explicit relationships.
+- Remove redundant indexes.
+- Remove unused model fields only after checking all dependencies.
+- Avoid unnecessary database queries.
+- Avoid N+1 queries.
+- Use transactions for related business operations.
+- Use bulk operations where appropriate.
+- Keep migrations readable and reversible where possible.
+
+Ensure all numeric identifiers are correctly represented in PostgreSQL and TypeScript.
+
+For large integer IDs, avoid JavaScript precision problems.
+
+Use a consistent safe representation if `BIGINT` values can exceed JavaScript's safe integer range.
+
+Do not introduce floating-point precision errors in identifiers.
+
+# 8. Frontend Cleanup
+
+Review the complete React application.
+
+Remove:
+- Unused pages.
+- Unused components.
+- Unused hooks.
+- Duplicate API functions.
+- Duplicate interfaces.
+- Unused CSS.
+- Unnecessary state.
+- Unnecessary effects.
+- Dead conditional rendering.
+- Redundant wrappers.
+
+Improve:
+- Component readability.
+- React Query usage.
+- Form validation.
+- API error handling.
+- Loading states.
+- Empty states.
+- Reusable components.
+- Route organisation.
+- Type safety.
+
+Avoid:
+- Overly large components.
+- Unnecessary prop drilling.
+- Duplicate server state.
+- Unnecessary `useEffect`.
+- Unnecessary `useMemo` and `useCallback`.
+- Direct API requests inside multiple components when a shared API layer already exists.
+
+Do not over-engineer simple screens.
+
+# 9. Backend Cleanup
+
+Review:
+- Controllers.
+- Services.
+- Repositories, if used.
+- Middleware.
+- Validators.
+- Routes.
+- Background jobs.
+- Event handlers.
+- Utilities.
+
+Requirements:
+- Keep controllers focused on request and response handling.
+- Keep business rules in services.
+- Keep authentication and authorisation centralised.
+- Avoid duplicated validation.
+- Avoid circular dependencies.
+- Avoid unnecessary service-to-service layers.
+- Use meaningful error classes where appropriate.
+- Handle asynchronous errors consistently.
+- Keep transactions understandable.
+- Avoid overly generic utility modules.
+
+Do not introduce a repository pattern everywhere if the current Sequelize service architecture is already clear and maintainable.
+
+# 10. Project Structure and Dependencies
+
+Review package dependencies in both frontend and backend.
+
+Remove packages that are genuinely unused.
+
+Before removing a dependency:
+- Search for all imports.
+- Check scripts.
+- Check configuration.
+- Check dynamic usage.
+- Check Docker build requirements.
+
+Remove duplicate or unnecessary packages only when safe.
+
+Review package scripts and keep only useful, working commands.
+
+Do not upgrade every package simply because newer versions exist.
+
+Avoid introducing new major-version upgrades during this cleanup phase unless required to fix a verified issue.
+
+# 11. Environment and Configuration Cleanup
+
+Review `.env.example` and application configuration.
+
+Requirements:
+- Keep one clear source of environment configuration.
+- Remove obsolete variables.
+- Remove unused configuration.
+- Add missing required variables.
+- Use safe example values.
+- Never commit real secrets.
+- Validate required variables during startup.
+- Document optional variables.
+- Keep development and production settings separate.
+
+Ensure all Docker services still work with the updated configuration.
+
+# 12. Seed Data and Demo Login
+
+Update seeders to use sequential IDs and the standardised Yopmail demo addresses.
+
+Ensure:
+- Two organisations are created.
+- Every organisation has Admin, Clinician, and Coordinator accounts.
+- Demo accounts can log in.
+- All relationships use the correct numeric IDs.
+- Patients belong to the correct organisation.
+- Referrals belong to the correct organisation.
+- Triage assignments reference valid users.
+- Triage rules reference valid organisations.
+- API keys belong to the correct organisation.
+- Webhooks belong to the correct organisation.
+
+Ensure the large dataset seeder still creates 200,000 referrals efficiently.
+
+Do not hardcode IDs in application business logic just because the seed data currently starts at 1.
+
+Use generated IDs and retrieve the created records when creating relationships.
+
+# 13. Documentation Cleanup
+
+Review all documentation.
+
+Remove:
+- Duplicate documentation.
+- Outdated setup instructions.
+- Obsolete endpoint examples.
+- Incorrect demo emails.
+- UUID examples that no longer match the internal ID design.
+- Unnecessary generated documentation.
+- Incorrect environment variable descriptions.
+
+Update:
+- README.
+- OpenAPI.
+- Architecture documentation.
+- Assignment compliance matrix.
+- Seed instructions.
+- Docker instructions.
+- Demo credentials.
+- Database ID conventions.
+
+Keep documentation concise, accurate, and useful to another developer.
+
+# 14. Quality and Testing
+
+After the refactoring, run the full quality checks.
+
+Required:
+
+- ESLint.
+- Prettier.
+- TypeScript typecheck.
+- Backend build.
+- Frontend build.
+- Backend tests.
+- Frontend tests.
+- Integration tests.
+- Docker Compose verification.
+
+Add tests for:
+- Numeric primary keys.
+- Numeric foreign keys.
+- Organisation isolation using sequential IDs.
+- API route parameter validation.
+- Login with Yopmail demo accounts.
+- Seed data relationships.
+- Referral workflow after ID migration.
+- API key ownership.
+- Webhook ownership.
+- Audit references.
+- Export ownership.
+- Large dataset generation.
+
+Verify that all previous Phase 1–7 functionality remains operational.
+
+Do not weaken or remove tests to obtain passing results.
+
+# 15. Final Code Review
+
+Before completion, inspect the final Git diff.
+
+Check:
+- No accidental file deletions.
+- No broken imports.
+- No unused dependencies.
+- No hardcoded secrets.
+- No unnecessary comments.
+- No duplicated business logic.
+- No fake test results.
+- No broken migrations.
+- No inconsistent numeric ID types.
+- No invalid email addresses in demo data.
+- No broken Docker configuration.
+- No regressions in existing functionality.
+
+Keep the code straightforward and understandable.
+
+Do not make every file shorter at the expense of readability.
+
+Do not artificially make the code look handwritten. Focus on real software engineering quality: clear naming, appropriate abstraction, simple logic, consistent patterns, and tested behaviour.
+
+# 16. Completion Report
+
+When finished, provide a factual report containing:
+
+1. Unnecessary files removed.
+2. Unused dependencies removed.
+3. Duplicate implementations simplified.
+4. Backend files refactored.
+5. Frontend files refactored.
+6. Email addresses standardised.
+7. Database ID migration details.
+8. Primary and foreign key types after migration.
+9. Existing data preservation results.
+10. Seed and demo login results.
+11. 200,000-referral seed verification.
+12. Tests executed and their actual results.
+13. ESLint and Prettier results.
+14. TypeScript and build results.
+15. Docker Compose verification.
+16. Any remaining UUID usage and why it remains.
+17. Any incomplete work or known limitations.
+
+Use these statuses:
+
+- VERIFIED
+- PARTIALLY VERIFIED
+- NOT VERIFIED
+- NOT IMPLEMENTED
+
+Never claim a migration or test passed without executing it.
+
+**Final objective:** Deliver a clean, professional, maintainable Heron Referrals codebase with sequential numeric database IDs, standardised demo emails, no unnecessary files or dependencies, and no regressions in Phases 1–7.
